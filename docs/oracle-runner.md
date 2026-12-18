@@ -26,3 +26,10 @@ It takes a fresh registration token from `gh`, so no stored token is needed. It 
    `~/.ssh/olifant_runner.pub` to `/home/ubuntu/.ssh/authorized_keys`.
 2. Run the setup script above with `-i ~/.ssh/olifant_runner`.
 3. Record the result here and tick the runner task in OpenSpec.
+
+## Recovery in progress (2026-12-18, approved by the user)
+- Created temporary instance `recovery-tmp` (VM.Standard.E2.1.Micro, Always Free, Oracle Linux 9, same subnet, key `~/.ssh/olifant_runner`).
+- Plan: stop `agents-runner`, detach its boot volume, attach it to `recovery-tmp` as a block volume, add
+  `olifant_runner.pub` to `/home/ubuntu/.ssh/authorized_keys` (fix ownership/permissions, check why `id_ed25519` was refused),
+  detach, reattach as the boot volume of `agents-runner`, start it, verify the runners are online.
+- Afterwards terminate `recovery-tmp` (and its boot volume) so nothing is left behind.
