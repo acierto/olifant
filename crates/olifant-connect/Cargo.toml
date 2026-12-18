@@ -1,0 +1,38 @@
+[package]
+name = "olifant-connect"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json = "1"
+toml.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tokio-postgres-rustls.workspace = true
+tokio-rustls = { version = "0.26", default-features = false }
+rustls.workspace = true
+rustls-pemfile.workspace = true
+webpki-roots.workspace = true
+cloud-sql-connector.workspace = true
+google-cloud-auth.workspace = true
+keyring.workspace = true
+aws-lc-rs = "1"
+google-cloud-sql-v1 = "2"
+pem-rfc7468 = { version = "0.7", features = ["alloc"] }
+x509-parser = "0.18"
+directories.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["pem", "aws_lc_rs", "x509-parser"] }
+time = "0.3"
+
+[features]
+# Integration tests that need the Docker fixtures from `scripts/fixture-up.sh`.
+docker-tests = []

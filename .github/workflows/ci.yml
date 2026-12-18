@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep in step with rust-toolchain.toml.
+  NIGHTLY: nightly-2026-12-17
+
+jobs:
+  # Build the app and run the tests that need no database, on all three systems.
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux build dependencies (GPUI)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxcb1-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libssl-dev libasound2-dev
+      - run: cargo build --workspace --all-targets
+      - run: cargo test --workspace
+
+  # The core crates have no UI code and must keep building on stable Rust.
+  core-on-stable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo +stable check -p olifant-connect -p olifant-catalog -p olifant-engine
+
+  # Tests against real Postgres 14 and 18 (plain and TLS) in Docker.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux build dependencies (GPUI)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxcb1-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libssl-dev libasound2-dev
+      - run: ./scripts/fixture-up.sh
+      - run: cargo test -p olifant-connect -p olifant-catalog -p olifant-engine --all-features
+      - if: always()
+        run: ./scripts/fixture-down.sh

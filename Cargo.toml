@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/olifant-connect",
+    "crates/olifant-engine",
+    "crates/olifant-catalog",
+    "crates/olifant-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio-postgres = "0.7"
+tokio-postgres-rustls = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+rustls-pemfile = "2"
+webpki-roots = "1"
+cloud-sql-connector = "0.8"
+google-cloud-auth = "1"
+keyring = "4"
+directories = "6"
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
+async-trait = "0.1"
+tracing = "0.1"
+
+olifant-connect = { path = "crates/olifant-connect" }
+olifant-engine = { path = "crates/olifant-engine" }
+olifant-catalog = { path = "crates/olifant-catalog" }

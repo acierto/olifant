@@ -1,0 +1,7 @@
+# GPUI (Zed's UI framework) uses unstable library features, so the whole
+# workspace builds on a pinned nightly. Upgrade the date deliberately, between
+# milestones. The core crates also build on stable: `cargo +stable check -p olifant-connect ...`.
+[toolchain]
+channel = "nightly-2026-12-17"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

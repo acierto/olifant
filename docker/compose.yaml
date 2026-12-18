@@ -1,0 +1,30 @@
+# Postgres fixtures for the integration tests. Start with `scripts/fixture-up.sh`.
+name: olifant-test
+services:
+  pg-latest:
+    image: postgres:18
+    environment: &env
+      POSTGRES_USER: olifant
+      POSTGRES_PASSWORD: olifant
+      POSTGRES_DB: olifant
+    ports: ["55432:5432"]
+    volumes: ["./initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck: &hc
+      test: ["CMD-SHELL", "pg_isready -U olifant -d olifant"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  pg-14:
+    image: postgres:14
+    environment: *env
+    ports: ["55414:5432"]
+    volumes: ["./initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck: *hc
+  pg-tls:
+    build:
+      context: .
+      dockerfile: Dockerfile.tls
+    environment: *env
+    ports: ["55433:5432"]
+    volumes: ["./initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck: *hc

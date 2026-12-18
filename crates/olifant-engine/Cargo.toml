@@ -1,0 +1,19 @@
+[package]
+name = "olifant-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+olifant-connect.workspace = true
+olifant-catalog.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[features]
+# Integration tests that need the Docker fixtures from `scripts/fixture-up.sh`.
+docker-tests = []
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true

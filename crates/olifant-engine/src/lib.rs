@@ -1,0 +1,340 @@
+//! The core's front door. The UI sends commands through a [`Handle`] and
+//! reads [`Event`]s from a channel. It never holds a database connection, only
+//! ids for requests and sessions.
+//!
+//! All database and network work runs on the engine's own Tokio runtime, so
+//! no call here blocks the caller.
+
+use olifant_catalog::{
+    Catalog, DatabaseInfo, Object, QuickOpenHit, SchemaInfo, ServerObjects, TableDetails,
+};
+use olifant_connect::{ConnectError, Dialer, Profile, build_dialer, connect};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Mutex as AsyncMutex, Notify};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RequestId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SessionId(pub u64);
+
+/// Result of a node read: the data, or the error text to show on that node.
+pub type NodeResult<T> = Result<T, String>;
+
+/// What the core tells the UI.
+#[derive(Debug)]
+pub enum Event {
+    Connected {
+        request: RequestId,
+        session: SessionId,
+        profile_id: String,
+        server_version: String,
+        database: String,
+    },
+    ConnectFailed {
+        request: RequestId,
+        error: ConnectError,
+    },
+    Disconnected {
+        session: SessionId,
+    },
+    Databases {
+        session: SessionId,
+        result: NodeResult<Arc<Vec<DatabaseInfo>>>,
+    },
+    ServerObjects {
+        session: SessionId,
+        result: NodeResult<Arc<ServerObjects>>,
+    },
+    Schemas {
+        session: SessionId,
+        database: String,
+        result: NodeResult<Vec<SchemaInfo>>,
+    },
+    SchemaObjects {
+        session: SessionId,
+        database: String,
+        schema: String,
+        result: NodeResult<Arc<Vec<Object>>>,
+    },
+    TableDetails {
+        session: SessionId,
+        database: String,
+        oid: u32,
+        result: NodeResult<Arc<TableDetails>>,
+    },
+    QuickOpen {
+        session: SessionId,
+        query: String,
+        hits: Vec<QuickOpenHit>,
+    },
+}
+
+struct Session {
+    profile: Profile,
+    dialer: Arc<dyn Dialer>,
+    password: Option<String>,
+    /// One catalog connection per database; opened on first use.
+    catalogs: AsyncMutex<HashMap<String, Arc<Catalog>>>,
+}
+
+impl Session {
+    async fn catalog(&self, database: &str) -> Result<Arc<Catalog>, String> {
+        let mut map = self.catalogs.lock().await;
+        if let Some(c) = map.get(database) {
+            return Ok(c.clone());
+        }
+        let conn = connect(
+            self.dialer.clone(),
+            self.profile.clone(),
+            Some(database.to_string()),
+            self.password.clone(),
+            std::future::pending(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let cat = Arc::new(Catalog::new(Arc::new(conn)).await.map_err(|e| e.to_string())?);
+        map.insert(database.to_string(), cat.clone());
+        Ok(cat)
+    }
+
+    /// Catalogs opened so far, for quick open.
+    async fn open_catalogs(&self) -> Vec<Arc<Catalog>> {
+        self.catalogs.lock().await.values().cloned().collect()
+    }
+}
+
+struct Inner {
+    next_id: AtomicU64,
+    sessions: Mutex<HashMap<SessionId, Arc<Session>>>,
+    pending: Mutex<HashMap<RequestId, Arc<Notify>>>,
+    shut_down: AtomicBool,
+}
+
+/// Cloneable handle the UI keeps. Every method returns at once.
+#[derive(Clone)]
+pub struct Handle {
+    rt: tokio::runtime::Handle,
+    tx: UnboundedSender<Event>,
+    inner: Arc<Inner>,
+}
+
+/// Owns the core's runtime. Keep it alive for as long as the app runs.
+pub struct Engine {
+    runtime: Option<Runtime>,
+    handle: Handle,
+}
+
+impl Engine {
+    /// Start the core on its own runtime. Events arrive on the returned receiver.
+    pub fn start() -> std::io::Result<(Engine, UnboundedReceiver<Event>)> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("olifant-core")
+            .enable_all()
+            .build()?;
+        let (tx, rx) = unbounded_channel();
+        let handle = Handle {
+            rt: runtime.handle().clone(),
+            tx,
+            inner: Arc::new(Inner {
+                next_id: AtomicU64::new(1),
+                sessions: Mutex::default(),
+                pending: Mutex::default(),
+                shut_down: AtomicBool::new(false),
+            }),
+        };
+        Ok((Engine { runtime: Some(runtime), handle }, rx))
+    }
+
+    pub fn handle(&self) -> Handle {
+        self.handle.clone()
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.handle.inner.shut_down.store(true, Ordering::SeqCst);
+        if let Some(rt) = self.runtime.take() {
+            // Never block, even if dropped from inside another runtime.
+            rt.shutdown_background();
+        }
+    }
+}
+
+impl Handle {
+    fn next(&self) -> u64 {
+        self.inner.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn send(&self, e: Event) {
+        let _ = self.tx.send(e);
+    }
+
+    fn session(&self, id: SessionId) -> Option<Arc<Session>> {
+        self.inner.sessions.lock().unwrap().get(&id).cloned()
+    }
+
+    /// Start connecting. `password` is what the user typed or the keychain
+    /// held; Cloud SQL IAM profiles need none. Answers with `Connected` or
+    /// `ConnectFailed` carrying the returned request id.
+    pub fn connect(&self, profile: Profile, password: Option<String>) -> RequestId {
+        let request = RequestId(self.next());
+        let cancel = Arc::new(Notify::new());
+        self.inner.pending.lock().unwrap().insert(request, cancel.clone());
+        let this = self.clone();
+        self.rt.spawn(async move {
+            let result = this.do_connect(profile.clone(), password, cancel).await;
+            this.inner.pending.lock().unwrap().remove(&request);
+            match result {
+                Ok((session, version)) => this.send(Event::Connected {
+                    request,
+                    session,
+                    profile_id: profile.id.clone(),
+                    server_version: version,
+                    database: profile.database.clone(),
+                }),
+                Err(error) => this.send(Event::ConnectFailed { request, error }),
+            }
+        });
+        request
+    }
+
+    async fn do_connect(
+        &self,
+        profile: Profile,
+        password: Option<String>,
+        cancel: Arc<Notify>,
+    ) -> Result<(SessionId, String), ConnectError> {
+        // Building a Cloud SQL dialer also talks to Google, so it can be cancelled too.
+        let dialer = tokio::select! {
+            d = build_dialer(profile.clone()) => d?,
+            () = async { cancel.notified().await } => return Err(ConnectError::Cancelled),
+        };
+        let waiter = cancel.clone();
+        let conn = connect(dialer.clone(), profile.clone(), None, password.clone(), async move { waiter.notified().await }).await?;
+        let catalog = Catalog::new(Arc::new(conn))
+            .await
+            .map_err(|e| ConnectError::Server(e.to_string()))?;
+        let version = catalog.server_version().to_string();
+        let id = SessionId(self.next());
+        let session = Arc::new(Session {
+            profile: profile.clone(),
+            dialer,
+            password,
+            catalogs: AsyncMutex::new(HashMap::from([(profile.database.clone(), Arc::new(catalog))])),
+        });
+        self.inner.sessions.lock().unwrap().insert(id, session);
+        Ok((id, version))
+    }
+
+    /// Cancel a connection attempt that has not finished. No effect afterwards.
+    pub fn cancel_connect(&self, request: RequestId) {
+        if let Some(n) = self.inner.pending.lock().unwrap().get(&request) {
+            n.notify_one();
+        }
+    }
+
+    /// Close a session and all its connections.
+    pub fn disconnect(&self, session: SessionId) {
+        if self.inner.sessions.lock().unwrap().remove(&session).is_some() {
+            self.send(Event::Disconnected { session });
+        }
+    }
+
+    /// Databases of the server.
+    pub fn load_databases(&self, session: SessionId, refresh: bool) {
+        self.with_catalog(session, None, move |this, cat| async move {
+            let result = cat.databases(refresh).await.map_err(|e| e.to_string());
+            this.send(Event::Databases { session, result });
+        });
+    }
+
+    /// Roles and extensions of the server.
+    pub fn load_server_objects(&self, session: SessionId, refresh: bool) {
+        self.with_catalog(session, None, move |this, cat| async move {
+            let result = cat.server_objects(refresh).await.map_err(|e| e.to_string());
+            this.send(Event::ServerObjects { session, result });
+        });
+    }
+
+    /// Schema names of a database; opens a second connection when it is not
+    /// the profile's own database.
+    pub fn load_schemas(&self, session: SessionId, database: &str, show_system: bool, refresh: bool) {
+        let db = database.to_string();
+        self.with_catalog(session, Some(database), move |this, cat| async move {
+            let result = cat.schemas(show_system, refresh).await.map_err(|e| e.to_string());
+            this.send(Event::Schemas { session, database: db, result });
+        });
+    }
+
+    /// Objects inside one schema.
+    pub fn load_schema(&self, session: SessionId, database: &str, schema: &str, refresh: bool) {
+        let (db, schema) = (database.to_string(), schema.to_string());
+        self.with_catalog(session, Some(database), move |this, cat| async move {
+            let result = cat.schema_objects(&schema, refresh).await.map_err(|e| e.to_string());
+            this.send(Event::SchemaObjects { session, database: db, schema, result });
+        });
+    }
+
+    /// Columns, keys, indexes and so on of one table.
+    pub fn load_table(&self, session: SessionId, database: &str, oid: u32, refresh: bool) {
+        let db = database.to_string();
+        self.with_catalog(session, Some(database), move |this, cat| async move {
+            let result = cat.table_details(oid, refresh).await.map_err(|e| e.to_string());
+            this.send(Event::TableDetails { session, database: db, oid, result });
+        });
+    }
+
+    /// Fuzzy search over everything loaded so far in the session.
+    pub fn quick_open(&self, session: SessionId, query: &str, limit: usize) {
+        let Some(s) = self.session(session) else { return };
+        let (this, query) = (self.clone(), query.to_string());
+        self.rt.spawn(async move {
+            let mut hits: Vec<QuickOpenHit> =
+                s.open_catalogs().await.iter().flat_map(|c| c.quick_open(&query, limit)).collect();
+            hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.object.name.cmp(&b.object.name)));
+            hits.truncate(limit);
+            this.send(Event::QuickOpen { session, query, hits });
+        });
+    }
+
+    /// Drop everything cached for the session, e.g. after structure changed.
+    pub fn invalidate(&self, session: SessionId) {
+        if let Some(s) = self.session(session) {
+            self.rt.spawn(async move {
+                for c in s.open_catalogs().await {
+                    c.invalidate_all();
+                }
+            });
+        }
+    }
+
+    /// Run `work` with the catalog of `database` (the profile's own when
+    /// `None`). A failure to open that database is reported on the node that
+    /// asked, as an error event of the matching kind, and nothing else is touched.
+    fn with_catalog<F, Fut>(&self, session: SessionId, database: Option<&str>, work: F)
+    where
+        F: FnOnce(Handle, Arc<Catalog>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let Some(s) = self.session(session) else { return };
+        let this = self.clone();
+        let db = database.map(str::to_string).unwrap_or_else(|| s.profile.database.clone());
+        self.rt.spawn(async move {
+            match s.catalog(&db).await {
+                Ok(cat) => work(this, cat).await,
+                Err(msg) => this.report_open_failure(session, &db, msg),
+            }
+        });
+    }
+
+    fn report_open_failure(&self, session: SessionId, database: &str, msg: String) {
+        // The database node is the one that failed to open; its schema list carries the error.
+        self.send(Event::Schemas { session, database: database.to_string(), result: Err(msg) });
+    }
+}
