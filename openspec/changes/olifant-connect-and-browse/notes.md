@@ -27,3 +27,8 @@ These tasks need things this environment does not have, so they are unchecked in
 ## Debug-build hooks
 
 Debug builds only (`cfg!(debug_assertions)`): `OLIFANT_PROFILES` (profile file path), `OLIFANT_DEV_PASSWORD` (password used when none is typed or remembered), `OLIFANT_DEV_AUTOCONNECT` (profile name to connect at start-up). They exist so scripted runs never touch the real profile file or keychain.
+
+## Found by CI on GitHub (2026-12-18)
+
+- macOS (build and all tests), Linux (build and tests), the stable-Rust check on the core crates and the Docker integration job (Postgres 14 and 18, TLS) all pass.
+- **Windows does not build:** `cloud-sql-connector` 0.8 imports `tokio::net::UnixListener` unconditionally, so it cannot compile on Windows. Fix for the Windows phase: drop the crate and use our own `admin_dialer` for public addresses too, taking IAM login tokens from `google-cloud-auth` directly.

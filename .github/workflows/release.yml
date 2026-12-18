@@ -1,0 +1,35 @@
+name: release
+
+# Push a tag like v0.1.0 to build the macOS app and publish a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  NIGHTLY: nightly-2026-12-17
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the tag matches the crate version
+        run: |
+          V=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="olifant-app"))')
+          test "v$V" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version $V"; exit 1; }
+      - run: cargo test --workspace
+      - run: ./scripts/package-macos.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.dmg dist/*.sha256 \
+            --title "Olifant ${GITHUB_REF_NAME}" \
+            --notes "macOS build (Apple Silicon). Not notarized: on first open, right-click the app and choose Open. Linux and Windows builds are not part of this release yet."
