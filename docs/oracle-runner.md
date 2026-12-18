@@ -46,3 +46,14 @@ Remaining options (each needs the user's go-ahead):
   `authorized_keys`, swap back, then scale `agents-runner` up again. Risk: scaling back up can fail on host capacity.
 - B. The user, from a machine that still reaches the VM, appends `~/.ssh/olifant_runner.pub` to `/home/ubuntu/.ssh/authorized_keys`.
 - C. Skip the Oracle runner; releases are built on the Mac.
+
+## Second recovery attempt, 2026-12-18 evening (option A, approved by the user): failed on Oracle capacity
+- Stopped `agents-runner`, shrank it to 1 OCPU / 6 GB (Edit instance works while stopped).
+- Creating the temporary ARM instance `recovery-arm` (Ubuntu 24.04, A1.Flex 1 OCPU / 6 GB, key `olifant_runner`) failed twice with
+  "Out of capacity for shape VM.Standard.A1.Flex in availability domain AD-1" (the Amsterdam region has a single AD).
+- Restored `agents-runner` to 2 OCPU / 12 GB and started it (one start was rejected with "Too many requests for the tenant";
+  wait about a minute between OCI actions). backstage-radar's runner came back online.
+- Lessons: the console cannot attach a boot volume as a data disk; free-tier ARM capacity in eu-amsterdam-1 AD-1 is not available on demand;
+  do not click an OCI action repeatedly (rate limit). No temporary resources were left behind.
+- Still open: B (user appends `olifant_runner.pub` to the VM's `authorized_keys` from any machine that can still log in) or
+  C (skip the Oracle runner), or retry A later when A1 capacity frees up.
