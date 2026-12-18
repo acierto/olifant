@@ -27,9 +27,22 @@ It takes a fresh registration token from `gh`, so no stored token is needed. It 
 2. Run the setup script above with `-i ~/.ssh/olifant_runner`.
 3. Record the result here and tick the runner task in OpenSpec.
 
-## Recovery in progress (2026-12-18, approved by the user)
-- Created temporary instance `recovery-tmp` (VM.Standard.E2.1.Micro, Always Free, Oracle Linux 9, same subnet, key `~/.ssh/olifant_runner`).
-- Plan: stop `agents-runner`, detach its boot volume, attach it to `recovery-tmp` as a block volume, add
-  `olifant_runner.pub` to `/home/ubuntu/.ssh/authorized_keys` (fix ownership/permissions, check why `id_ed25519` was refused),
-  detach, reattach as the boot volume of `agents-runner`, start it, verify the runners are online.
-- Afterwards terminate `recovery-tmp` (and its boot volume) so nothing is left behind.
+## Recovery attempt, 2026-12-18 (approved by the user; ended without a fix, service restored)
+What was tried, in order:
+1. Created `recovery-tmp` (VM.Standard.E2.1.Micro, Always Free, Oracle Linux 9, key `olifant_runner`). SSH worked.
+2. Stopped `agents-runner` (graceful), detached its 150 GB boot volume.
+3. Tried to attach that volume to `recovery-tmp` as a data disk: the console's "Attach block volume" button stays disabled
+   (boot volumes have no "attach to another instance" entry either). Dead end.
+4. Terminated `recovery-tmp` and its boot volume (storage quota: free tier is 200 GB).
+5. Tried a small ARM instance (`recovery-arm`, Ubuntu 24.04) to boot the runner's disk via "Replace boot volume", which makes
+   cloud-init re-apply the new instance's SSH key. Blocked: the account's A1 limit is exactly the 2 OCPU / 12 GB that
+   `agents-runner` uses (API error: service limits exceeded, standard-a1 core and memory counts).
+6. Re-attached the boot volume to `agents-runner` and started it. backstage-radar's runner was online again within a minute.
+   Downtime was about 25 minutes, 13:22 to ~13:50 UTC. SSH is still refused (`Permission denied (publickey)`). No temporary
+   resources remain.
+
+Remaining options (each needs the user's go-ahead):
+- A. Shrink `agents-runner` to 1 OCPU / 6 GB while it is stopped, create the ARM temp instance, swap boot volumes, fix
+  `authorized_keys`, swap back, then scale `agents-runner` up again. Risk: scaling back up can fail on host capacity.
+- B. The user, from a machine that still reaches the VM, appends `~/.ssh/olifant_runner.pub` to `/home/ubuntu/.ssh/authorized_keys`.
+- C. Skip the Oracle runner; releases are built on the Mac.
