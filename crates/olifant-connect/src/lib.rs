@@ -13,7 +13,7 @@ pub mod secrets;
 pub mod store;
 pub mod tls;
 
-pub use connect::{Connection, build_dialer, connect};
+pub use connect::{Connection, Notice, build_dialer, cancel_query, connect, connect_with_notices};
 pub use dialer::{Dialer, DirectDialer};
 pub use error::{ConnectError, StoreError};
 pub use profile::{

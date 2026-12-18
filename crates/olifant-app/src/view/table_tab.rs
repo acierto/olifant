@@ -1,0 +1,661 @@
+//! Table view tabs: the rows of a table with a server-side filter and sort,
+//! and editing with a guarded submit.
+
+use super::link::Link;
+use super::tabs::TabKind;
+use super::*;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use olifant_catalog::ObjectKind;
+use olifant_edit::{ChangeSet, NewValue, Order, TableModel, select_sql};
+use olifant_engine::console::ConsoleEvent;
+use olifant_engine::edit::Applied;
+use olifant_engine::value::Value;
+
+pub(super) struct CellEdit {
+    pub row: usize,
+    pub col: usize,
+    pub input: Entity<InputState>,
+}
+
+pub(super) struct TableTab {
+    pub db: String,
+    pub schema: String,
+    pub table: String,
+    pub oid: u32,
+    pub kind: ObjectKind,
+    pub link: Link,
+    pub model: Option<Result<TableModel, String>>,
+    pub model_request: Option<RequestId>,
+    pub filter: Entity<InputState>,
+    pub filter_error: Option<String>,
+    pub order: Vec<(String, Order)>,
+    pub changes: ChangeSet,
+    pub edit: Option<CellEdit>,
+    pub preview_open: bool,
+    pub submit_request: Option<RequestId>,
+    pub submit_error: Option<String>,
+    pub confirm_submit: bool,
+    pub message: Option<String>,
+}
+
+impl TableTab {
+    fn editable_model(&self, read_only_profile: bool) -> Result<&TableModel, String> {
+        if read_only_profile {
+            return Err("This connection is read-only.".into());
+        }
+        match &self.model {
+            None => Err("Loading the table definition…".into()),
+            Some(Err(e)) => Err(e.clone()),
+            Some(Ok(m)) => match &m.read_only {
+                Some(r) => Err(format!("Read-only: {r}.")),
+                None => Ok(m),
+            },
+        }
+    }
+}
+
+impl AppView {
+    pub(super) fn open_table_tab(&mut self, db: String, schema: String, table: String, oid: u32, kind: ObjectKind, window: &mut Window, cx: &mut Context<Self>) {
+        // One tab per table.
+        let existing = self
+            .tabs()
+            .iter()
+            .find(|t| matches!(&t.kind, TabKind::Table(x) if x.oid == oid && x.db == db))
+            .map(|t| t.id);
+        if let Some(id) = existing {
+            self.activate_tab(Some(id), window, cx);
+            return;
+        }
+        let Some(session) = self.session_id() else { return };
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter, e.g. total > 100 and status = 'paid'"));
+        cx.subscribe_in(&filter, window, |this, _state, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                let tab = this.tabs().iter().find(|t| this.is_active(t.id) && matches!(t.kind, TabKind::Table(_))).map(|t| t.id);
+                if let Some(id) = tab {
+                    this.reload_table(id, window, cx);
+                }
+            }
+        })
+        .detach();
+        let request = self.handle.open_console(session, Some(&db));
+        let mut link = Link::default();
+        link.open_request = Some(request);
+        self.add_tab(
+            TabKind::Table(Box::new(TableTab {
+                db,
+                schema,
+                table,
+                oid,
+                kind,
+                link,
+                model: None,
+                model_request: None,
+                filter,
+                filter_error: None,
+                order: vec![],
+                changes: ChangeSet::new(),
+                edit: None,
+                preview_open: false,
+                submit_request: None,
+                submit_error: None,
+                confirm_submit: false,
+                message: None,
+            })),
+            cx,
+        );
+    }
+
+    fn table_mut(&mut self, id: u64) -> Option<&mut TableTab> {
+        match &mut self.tab_mut(id)?.kind {
+            TabKind::Table(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    fn table_ref(&self, id: u64) -> Option<&TableTab> {
+        match &self.tab(id)?.kind {
+            TabKind::Table(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    // ---- events ---------------------------------------------------------------------
+
+    pub(super) fn table_event(&mut self, id: u64, ev: ConsoleEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            ConsoleEvent::Opened { console, .. } => {
+                let handle = self.handle.clone();
+                let Some(t) = self.table_mut(id) else { return };
+                t.model_request = Some(handle.load_table_model_by_oid(console, t.oid));
+                self.reload_table(id, window, cx);
+            }
+            ConsoleEvent::TableModel { request, result, .. } => {
+                if let Some(t) = self.table_mut(id)
+                    && t.model_request == Some(request)
+                {
+                    t.model_request = None;
+                    t.model = Some(result);
+                }
+            }
+            ConsoleEvent::SubmitDone { request, result, .. } => {
+                let Some(t) = self.table_mut(id) else { return };
+                if t.submit_request != Some(request) {
+                    return;
+                }
+                t.submit_request = None;
+                match result {
+                    Ok(applied) => {
+                        t.submit_error = None;
+                        t.message = Some(format!("Saved {} change{}.", applied.len(), if applied.len() == 1 { "" } else { "s" }));
+                        self.apply_submitted(id, applied);
+                    }
+                    Err(f) => {
+                        t.submit_error = Some(match f.row {
+                            Some(r) => format!("Nothing was saved. Row {}: {}", r + 1, f.message),
+                            None => format!("Nothing was saved. {}", f.message),
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Put the rows the server returned into the grid and clear the pending changes.
+    fn apply_submitted(&mut self, id: u64, applied: Vec<Applied>) {
+        let Some(t) = self.table_mut(id) else { return };
+        let Some(g) = t.link.grids.first_mut() else { return };
+        let mut removed: Vec<usize> = vec![];
+        for a in applied {
+            let values: Vec<Value> = a
+                .values
+                .iter()
+                .zip(g.columns.iter())
+                .map(|(v, c)| Value::from_text(&c.ty, v.as_deref()))
+                .collect();
+            match a.kind {
+                olifant_edit::Kind::Update => {
+                    if let Some(r) = g.rows.get_mut(a.row as usize) {
+                        *r = values;
+                    }
+                }
+                olifant_edit::Kind::Delete => removed.push(a.row as usize),
+                olifant_edit::Kind::Insert => g.rows.push(values),
+            }
+        }
+        removed.sort_unstable_by(|a, b| b.cmp(a));
+        for r in removed {
+            if r < g.rows.len() {
+                g.rows.remove(r);
+            }
+        }
+        g.selected = None;
+        t.changes.revert_all();
+        t.edit = None;
+        t.preview_open = false;
+        t.confirm_submit = false;
+    }
+
+    // ---- loading --------------------------------------------------------------------------
+
+    pub(super) fn reload_table(&mut self, id: u64, _window: &mut Window, cx: &mut Context<Self>) {
+        let filter = match self.table_ref(id) {
+            Some(t) => t.filter.read(cx).value().to_string(),
+            None => return,
+        };
+        let Some(t) = self.table_mut(id) else { return };
+        let Some(console) = t.link.console else { return };
+        if !t.changes.is_empty() {
+            t.message = Some("Submit or revert the pending changes before loading again.".into());
+            cx.notify();
+            return;
+        }
+        match select_sql(&t.schema, &t.table, Some(&filter), &t.order) {
+            Ok(sql) => {
+                t.filter_error = None;
+                t.message = None;
+                t.edit = None;
+                t.link.last_run = vec![sql.clone()];
+                self.handle.run(console, vec![sql], true);
+            }
+            Err(e) => t.filter_error = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn sort_by(&mut self, id: u64, col: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = self.table_mut(id) else { return };
+        let Some(name) = t.link.grids.first().and_then(|g| g.columns.get(col)).map(|c| c.name.clone()) else { return };
+        // Ascending, then descending, then unsorted.
+        t.order = match t.order.iter().find(|(c, _)| *c == name).map(|(_, o)| *o) {
+            None => vec![(name, Order::Asc)],
+            Some(Order::Asc) => vec![(name, Order::Desc)],
+            Some(Order::Desc) => vec![],
+        };
+        self.reload_table(id, window, cx);
+    }
+
+    // ---- editing ----------------------------------------------------------------------------
+
+    pub(super) fn has_open_edit(&self, id: u64) -> bool {
+        self.table_ref(id).is_some_and(|t| t.edit.is_some())
+    }
+
+    fn profile_read_only(&self) -> bool {
+        self.profile().is_some_and(|p| p.read_only)
+    }
+
+    pub(super) fn begin_cell_edit(&mut self, id: u64, gix: usize, row: usize, col: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let read_only = self.profile_read_only();
+        let current = self.cell_text(id, gix, row, col).unwrap_or_default();
+        let Some(t) = self.table_mut(id) else { return };
+        match t.editable_model(read_only) {
+            Ok(m) => {
+                if let Some(meta) = m.columns.get(col)
+                    && let Some(reason) = meta.read_only_reason()
+                {
+                    t.message = Some(format!("Column \"{}\" is {reason}.", meta.name));
+                    cx.notify();
+                    return;
+                }
+            }
+            Err(e) => {
+                t.message = Some(e);
+                cx.notify();
+                return;
+            }
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(current));
+        cx.subscribe_in(&input, window, move |this, _state, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                this.commit_cell_edit(id, window, cx);
+            }
+        })
+        .detach();
+        input.update(cx, |s, cx| s.focus(window, cx));
+        t.edit = Some(CellEdit { row, col, input });
+        cx.notify();
+    }
+
+    pub(super) fn cancel_cell_edit(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(t) = self.table_mut(id) {
+            t.edit = None;
+        }
+        window.focus(&self.grid_focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn commit_cell_edit(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.table_mut(id).and_then(|t| t.edit.take()) else { return };
+        let value = edit.input.read(cx).value().to_string();
+        self.set_cell(id, edit.row, edit.col, NewValue::Text(value));
+        window.focus(&self.grid_focus, cx);
+        cx.notify();
+    }
+
+    fn original_row(&self, id: u64, row: usize) -> Option<Vec<Option<String>>> {
+        let t = self.table_ref(id)?;
+        let g = t.link.grids.first()?;
+        Some(g.rows.get(row)?.iter().map(|v| v.display()).collect())
+    }
+
+    fn set_cell(&mut self, id: u64, row: usize, col: usize, value: NewValue) {
+        let original = self.original_row(id, row);
+        let read_only = self.profile_read_only();
+        let Some(t) = self.table_mut(id) else { return };
+        let loaded = t.link.grids.first().map(|g| g.rows.len()).unwrap_or(0);
+        let model = match t.editable_model(read_only) {
+            Ok(m) => m.clone(),
+            Err(e) => {
+                t.message = Some(e);
+                return;
+            }
+        };
+        let res = if row < loaded {
+            match original {
+                Some(o) => t.changes.edit(&model, row as u64, &o, col, value),
+                None => return,
+            }
+        } else {
+            t.changes.set_new_cell(&model, row - loaded, col, value)
+        };
+        t.message = res.err().map(|e| e.to_string());
+        t.submit_error = None;
+    }
+
+    pub(super) fn set_selected_cell(&mut self, id: u64, value: NewValue, cx: &mut Context<Self>) {
+        let sel = self.table_ref(id).and_then(|t| t.link.grids.first()).and_then(|g| g.selected);
+        if let Some((r, c)) = sel {
+            self.set_cell(id, r, c, value);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn add_row(&mut self, id: u64, cx: &mut Context<Self>) {
+        let read_only = self.profile_read_only();
+        let Some(t) = self.table_mut(id) else { return };
+        let model = match t.editable_model(read_only) {
+            Ok(m) => m.clone(),
+            Err(e) => {
+                t.message = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        match t.changes.add_row(&model) {
+            Ok(n) => {
+                let loaded = t.link.grids.first().map(|g| g.rows.len()).unwrap_or(0);
+                if let Some(g) = t.link.grids.first_mut() {
+                    g.selected = Some((loaded + n, 0));
+                    g.scroll.scroll_to_item(loaded + n, ScrollStrategy::Nearest);
+                }
+            }
+            Err(e) => t.message = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+
+    /// Delete key in the grid: marks a loaded row for deletion, or drops a new row.
+    pub(super) fn table_delete_key(&mut self, id: u64, _gix: usize, sel: Option<(usize, usize)>, cx: &mut Context<Self>) -> bool {
+        if self.table_ref(id).is_none() {
+            return false;
+        }
+        let Some((row, _)) = sel else { return true };
+        self.delete_row(id, row, cx);
+        true
+    }
+
+    pub(super) fn delete_row(&mut self, id: u64, row: usize, cx: &mut Context<Self>) {
+        let original = self.original_row(id, row);
+        let read_only = self.profile_read_only();
+        let Some(t) = self.table_mut(id) else { return };
+        let loaded = t.link.grids.first().map(|g| g.rows.len()).unwrap_or(0);
+        let model = match t.editable_model(read_only) {
+            Ok(m) => m.clone(),
+            Err(e) => {
+                t.message = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        if row >= loaded {
+            t.changes.remove_new_row(row - loaded);
+        } else if t.changes.is_deleted(row as u64) {
+            t.changes.undelete(row as u64);
+        } else if let Some(o) = original {
+            t.message = t.changes.delete(&model, row as u64, &o).err().map(|e| e.to_string());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn revert_all(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(t) = self.table_mut(id) {
+            t.changes.revert_all();
+            t.edit = None;
+            t.submit_error = None;
+            t.confirm_submit = false;
+            t.message = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn submit_table(&mut self, id: u64, confirmed: bool, cx: &mut Context<Self>) {
+        let production = self.profile().is_some_and(|p| p.production);
+        let read_only = self.profile_read_only();
+        let handle = self.handle.clone();
+        let Some(t) = self.table_mut(id) else { return };
+        let Some(console) = t.link.console else { return };
+        let model = match t.editable_model(read_only) {
+            Ok(m) => m.clone(),
+            Err(e) => {
+                t.message = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        if production && !confirmed {
+            t.confirm_submit = true;
+            cx.notify();
+            return;
+        }
+        match t.changes.statements(&model) {
+            Ok(st) if !st.is_empty() => {
+                t.confirm_submit = false;
+                t.submit_error = None;
+                t.message = Some("Saving…".into());
+                t.submit_request = Some(handle.submit_changes(console, st));
+            }
+            Ok(_) => {}
+            Err(e) => t.submit_error = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn allow_match_all(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(t) = self.table_mut(id)
+            && let Some(Ok(m)) = t.model.take()
+        {
+            t.model = Some(Ok(m.with_match_all()));
+        }
+        cx.notify();
+    }
+
+    // ---- rendering ----------------------------------------------------------------------------
+
+    pub(super) fn render_table_tab(&mut self, id: u64, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.pal;
+        let read_only_profile = self.profile_read_only();
+        let production = self.profile().is_some_and(|p| p.production);
+        let Some(t) = self.table_ref(id) else { return div() };
+        let filter = t.filter.clone();
+        let (edited, inserted, deleted) = t.changes.counts();
+        let pending = edited + inserted + deleted;
+        let editable = t.editable_model(read_only_profile).map(|_| ()).map_err(|e| e);
+        let no_key = matches!(&t.model, Some(Ok(m)) if m.read_only.as_deref().is_some_and(|r| r.contains("no primary key")));
+        let open_error = t.link.open_error.clone();
+        let connected = t.link.is_open();
+        let message = t.message.clone();
+        let filter_error = t.filter_error.clone();
+        let submit_error = t.submit_error.clone();
+        let confirm = t.confirm_submit;
+        let saving = t.submit_request.is_some();
+        let preview_open = t.preview_open;
+        let running = t.link.running.is_some();
+        let has_grid = !t.link.grids.is_empty();
+        let count_label = t.link.grids.first().map(|g| g.count_label());
+        let incomplete = t.link.grids.first().is_some_and(|g| !g.complete && g.closed.is_none());
+        let (result, console) = (t.link.grids.first().map(|g| g.result), t.link.console);
+        let errors_out = t.link.output.iter().rev().find(|o| o.kind == super::link::OutKind::Error).map(|o| o.text.clone());
+        let preview_lines: Vec<String> = if preview_open {
+            match t.model.as_ref().and_then(|m| m.as_ref().ok()) {
+                Some(m) => t.changes.statements(m).map(|s| s.into_iter().map(|x| x.preview).collect()).unwrap_or_default(),
+                None => vec![],
+            }
+        } else {
+            vec![]
+        };
+        let kind_label = t.kind.label();
+
+        let toolbar = div()
+            .h(px(40.))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_2()
+            .border_b_1()
+            .border_color(p.line)
+            .child(div().w(px(340.)).child(Input::new(&filter)))
+            .child(Button::new(("apply", id as usize)).primary().label("Apply").disabled(!connected || running).on_click(cx.listener(
+                move |this, _, window, cx| this.reload_table(id, window, cx),
+            )))
+            .child(div().w(px(1.)).h(px(20.)).bg(p.line))
+            .child(Button::new(("add", id as usize)).label("Add row").disabled(editable.is_err()).on_click(cx.listener(move |this, _, _, cx| this.add_row(id, cx))))
+            .child(Button::new(("del", id as usize)).label("Delete row").disabled(editable.is_err()).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let sel = this.table_ref(id).and_then(|t| t.link.grids.first()).and_then(|g| g.selected);
+                    if let Some((r, _)) = sel {
+                        this.delete_row(id, r, cx);
+                    }
+                },
+            )))
+            .child(Button::new(("null", id as usize)).label("Set NULL").disabled(editable.is_err()).on_click(cx.listener(
+                move |this, _, _, cx| this.set_selected_cell(id, NewValue::Null, cx),
+            )))
+            .child(Button::new(("dflt", id as usize)).label("Set default").disabled(editable.is_err()).on_click(cx.listener(
+                move |this, _, _, cx| this.set_selected_cell(id, NewValue::Default, cx),
+            )))
+            .child(div().flex_1())
+            .child(Button::new(("preview", id as usize)).label(if preview_open { "Hide SQL" } else { "Preview SQL" }).disabled(pending == 0).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    if let Some(t) = this.table_mut(id) {
+                        t.preview_open = !t.preview_open;
+                    }
+                    cx.notify();
+                },
+            )))
+            .child(Button::new(("revert", id as usize)).label("Revert all").disabled(pending == 0).on_click(cx.listener(
+                move |this, _, _, cx| this.revert_all(id, cx),
+            )))
+            .child(
+                Button::new(("submit", id as usize))
+                    .primary()
+                    .label(if pending == 0 { "Submit".to_string() } else { format!("Submit ({pending})") })
+                    .disabled(pending == 0 || saving)
+                    .on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, false, cx))),
+            );
+
+        let note = |text: String, colour: Rgba| div().px_3().py_1().bg(p.amber_bg).text_color(colour).border_b_1().border_color(p.line).child(text);
+        let mut banners = div().flex().flex_col();
+        if let Err(reason) = &editable
+            && !reason.starts_with("Loading")
+        {
+            banners = banners.child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .bg(p.panel)
+                    .border_b_1()
+                    .border_color(p.line)
+                    .text_color(p.t2)
+                    .child(div().flex_1().child(format!("This {kind_label} is shown read-only. {reason}")))
+                    .when(no_key && !read_only_profile, |d| {
+                        d.child(Button::new(("matchall", id as usize)).label("Edit anyway, matching whole rows").on_click(cx.listener(
+                            move |this, _, _, cx| this.allow_match_all(id, cx),
+                        )))
+                    }),
+            );
+        }
+        if let Some(m) = message {
+            banners = banners.child(note(m, p.t2));
+        }
+        if let Some(e) = filter_error {
+            banners = banners.child(note(e, p.red));
+        }
+        if let Some(e) = submit_error {
+            banners = banners.child(note(e, p.red));
+        }
+        if let Some(e) = errors_out.filter(|_| !has_grid) {
+            banners = banners.child(note(e, p.red));
+        }
+        if confirm {
+            let name = self.profile().map(|p| p.name.clone()).unwrap_or_default();
+            banners = banners.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .bg(p.amber_bg)
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(div().flex_1().text_color(p.amber).child(format!(
+                        "Save {edited} changed, {inserted} new and {deleted} deleted row{} on the production connection \"{name}\"?",
+                        if pending == 1 { "" } else { "s" }
+                    )))
+                    .child(Button::new(("conf-ok", id as usize)).primary().label("Save").on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, true, cx))))
+                    .child(Button::new(("conf-no", id as usize)).label("Cancel").on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(t) = this.table_mut(id) {
+                            t.confirm_submit = false;
+                        }
+                        cx.notify();
+                    }))),
+            );
+        }
+        let _ = production;
+        if !preview_lines.is_empty() {
+            let mut pv = div().id(("preview-box", id as usize)).max_h(px(150.)).overflow_y_scroll().px_3().py_1().bg(p.panel).border_b_1().border_color(p.line).font_family("Menlo").text_xs();
+            for l in preview_lines {
+                pv = pv.child(div().py_1().child(format!("{l};")));
+            }
+            banners = banners.child(pv);
+        }
+
+        let body: AnyElement = if let Some(err) = open_error {
+            div().p_6().text_color(p.red).child(format!("Could not open this table: {err}")).into_any_element()
+        } else if !connected {
+            div().p_6().text_color(p.t3).child("Connecting…").into_any_element()
+        } else if has_grid {
+            let viewer = self.render_value_viewer(id, 0, cx);
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_1().min_h_0().child(self.render_grid(id, 0, cx)))
+                .children(viewer)
+                .into_any_element()
+        } else {
+            div().p_6().text_color(p.t3).child(if running { "Loading rows…" } else { "No rows loaded." }).into_any_element()
+        };
+
+        let status = div()
+            .h(px(24.))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .border_t_1()
+            .border_color(p.line)
+            .bg(p.panel)
+            .text_xs()
+            .text_color(p.t2)
+            .when_some(count_label, |d, l| d.child(div().font_weight(FontWeight::SEMIBOLD).child(l)))
+            .when(incomplete, |d| {
+                d.child(
+                    div()
+                        .id(("fetch-all-t", id as usize))
+                        .cursor_pointer()
+                        .text_color(p.accent)
+                        .child("Fetch all rows")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let (Some(c), Some(r)) = (console, result) {
+                                this.handle.fetch(c, r, olifant_engine::Fetch::All);
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(div().flex_1().child(format!("{}.{} · {} · double-click or Enter edits a cell; Delete marks a row", t_schema(self, id), t_name(self, id), kind_label)))
+            .when(pending > 0, |d| d.child(div().text_color(p.amber).font_weight(FontWeight::SEMIBOLD).child(format!("{edited} edited · {inserted} new · {deleted} deleted"))));
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(toolbar)
+            .child(banners)
+            .child(div().flex_1().min_h_0().child(body))
+            .child(status)
+    }
+}
+
+fn t_schema(v: &AppView, id: u64) -> String {
+    v.table_ref(id).map(|t| t.schema.clone()).unwrap_or_default()
+}
+
+fn t_name(v: &AppView, id: u64) -> String {
+    v.table_ref(id).map(|t| t.table.clone()).unwrap_or_default()
+}

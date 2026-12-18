@@ -4,6 +4,8 @@ members = [
     "crates/olifant-connect",
     "crates/olifant-engine",
     "crates/olifant-catalog",
+    "crates/olifant-plan",
+    "crates/olifant-edit",
     "crates/olifant-app",
 ]
 

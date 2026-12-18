@@ -9,6 +9,12 @@ olifant-connect.workspace = true
 olifant-catalog.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+tokio-postgres.workspace = true
+olifant-edit = { path = "../olifant-edit" }
+pg_query = "18.1.0"
+serde_json = "1.0.157"
+serde = { workspace = true, features = ["derive"] }
+directories.workspace = true
 
 [features]
 # Integration tests that need the Docker fixtures from `scripts/fixture-up.sh`.

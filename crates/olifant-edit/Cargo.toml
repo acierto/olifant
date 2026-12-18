@@ -1,0 +1,9 @@
+[package]
+name = "olifant-edit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pg_query = "18.1.0"
+thiserror.workspace = true

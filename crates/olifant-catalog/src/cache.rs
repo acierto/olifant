@@ -40,6 +40,11 @@ impl Catalog {
         Ok(Self { conn, cache: Mutex::default(), server_reads: Default::default() })
     }
 
+    /// DDL text for an object, read fresh each time (never cached).
+    pub async fn ddl(&self, target: &crate::ddl::DdlTarget) -> Result<String, CatalogError> {
+        crate::ddl::ddl(self.read(), target).await
+    }
+
     pub fn server_version(&self) -> &str {
         &self.conn.server_version
     }

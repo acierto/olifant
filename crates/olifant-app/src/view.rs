@@ -2,9 +2,18 @@
 //! schema browser. All GPUI code is here. The view talks to the core only
 //! through [`Handle`] and [`Event`]; it never holds a connection.
 
+mod console_tab;
+mod ddl_tab;
+mod grid;
+mod link;
+mod plan_tab;
+mod table_tab;
+mod tabs;
+
 use crate::form::{FormData, Mode};
 use crate::theme::{self, Palette};
 use crate::tree::{GroupKind, Load, NodeKind, Request, Tree};
+use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
@@ -14,7 +23,10 @@ use olifant_catalog::QuickOpenHit;
 use olifant_connect::{
     CloudSqlLogin, ConnectError, ConnectionMode, IpType, Profile, ProfileStore, SslMode, resolve_password,
 };
-use olifant_engine::{Engine, Event, Handle, RequestId, SessionId};
+use olifant_catalog::ObjectKind;
+use olifant_catalog::ddl::DdlTarget;
+use olifant_engine::{ConsoleId, Engine, Event, Handle, RequestId, RunId, SessionId};
+use tabs::{Tab, TabKind};
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -47,6 +59,10 @@ struct Connected {
     tree: Tree,
     /// Debug builds only: labels to open in order (`OLIFANT_DEV_EXPAND`).
     dev_expand: Vec<String>,
+    tabs: Vec<Tab>,
+    /// `None` shows the overview of the selected tree item.
+    active_tab: Option<u64>,
+    next_tab: u64,
 }
 
 enum Screen {
@@ -57,7 +73,27 @@ enum Screen {
     Connected(Box<Connected>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Split {
+    /// Width of the tree panel.
+    Tree,
+    /// Height of the console editor.
+    Editor,
+    /// Height of the plan detail panel (grows when dragged up).
+    PlanDetail,
+}
+
+pub(crate) struct Drag {
+    kind: Split,
+    from: f32,
+    start: f32,
+}
+
 pub struct AppView {
+    pub(crate) tree_w: f32,
+    pub(crate) editor_h: f32,
+    pub(crate) plan_h: f32,
+    pub(crate) drag: Option<Drag>,
     _engine: Engine,
     handle: Handle,
     store: ProfileStore,
@@ -70,6 +106,8 @@ pub struct AppView {
     quick_open: bool,
     quick_hits: Vec<QuickOpenHit>,
     password_input: Entity<InputState>,
+    /// The grid takes keys (arrows, copy, delete) while this has focus.
+    grid_focus: FocusHandle,
     /// Ask the next render to focus the tree, so keys work without a click first.
     want_focus: bool,
 }
@@ -100,9 +138,9 @@ impl AppView {
         .detach();
 
         // Engine events arrive on a channel; hand each to the view on the UI thread.
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             while let Some(ev) = events.recv().await {
-                if this.update(cx, |this, cx| this.on_event(ev, cx)).is_err() {
+                if this.update_in(cx, |this, window, cx| this.on_event(ev, window, cx)).is_err() {
                     break;
                 }
             }
@@ -110,6 +148,10 @@ impl AppView {
         .detach();
 
         let mut this = Self {
+            tree_w: 420.0,
+            editor_h: 230.0,
+            plan_h: 190.0,
+            drag: None,
             _engine: engine,
             handle,
             store,
@@ -122,6 +164,7 @@ impl AppView {
             quick_open: false,
             quick_hits: vec![],
             password_input,
+            grid_focus: cx.focus_handle(),
             want_focus: true,
         };
         // Debug builds only: `OLIFANT_DEV_AUTOCONNECT=<profile name>` connects at start-up.
@@ -136,7 +179,7 @@ impl AppView {
 
     // ---- engine events -----------------------------------------------------
 
-    fn on_event(&mut self, ev: Event, cx: &mut Context<Self>) {
+    fn on_event(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             Event::Connected { request, session, server_version, .. } => {
                 let Screen::Connecting { request: r, profile } = &self.screen else { return };
@@ -152,7 +195,7 @@ impl AppView {
                 let mut tree = Tree::new(&profile.name, &profile.database);
                 let reqs = tree.initial_requests();
                 self.want_focus = true;
-                self.screen = Screen::Connected(Box::new(Connected { session, profile, version: server_version, tree, dev_expand }));
+                self.screen = Screen::Connected(Box::new(Connected { session, profile, version: server_version, tree, dev_expand, tabs: vec![], active_tab: None, next_tab: 0 }));
                 self.banner = None;
                 self.dispatch(reqs);
             }
@@ -197,6 +240,8 @@ impl AppView {
                     c.tree.set_table_details(&database, oid, result.as_deref().map_err(|e| e.clone()));
                 }
             }
+            Event::Console(ev) => self.on_console_event(ev, window, cx),
+            Event::Ddl { request, result, .. } => self.on_ddl(request, result, window, cx),
             Event::QuickOpen { query, hits, .. } => {
                 if self.quick.read(cx).value().as_ref() == query {
                     self.quick_hits = hits;
@@ -261,13 +306,13 @@ impl AppView {
     // ---- actions ------------------------------------------------------------
 
     fn connect_profile(&mut self, profile: Profile, typed_password: Option<String>, cx: &mut Context<Self>) {
-        let remembered = if profile.remember_password && typed_password.is_none() {
+        // Debug builds only: lets scripted runs connect without typing a password or touching the keychain.
+        let dev_password = if cfg!(debug_assertions) { std::env::var("OLIFANT_DEV_PASSWORD").ok() } else { None };
+        let remembered = if profile.remember_password && typed_password.is_none() && dev_password.is_none() {
             resolve_password(&KeychainReader(&self.store), &profile.id, true, None).ok().flatten()
         } else {
             None
         };
-        // Debug builds only: lets scripted runs connect without typing a password.
-        let dev_password = if cfg!(debug_assertions) { std::env::var("OLIFANT_DEV_PASSWORD").ok() } else { None };
         let password = typed_password.or(remembered).or(dev_password);
         if profile.needs_password() && password.is_none() {
             self.screen = Screen::Password { profile };
@@ -370,6 +415,39 @@ impl AppView {
         cx.notify();
     }
 
+    /// A thin bar between two panels. Dragging it resizes the panel `kind` names.
+    pub(crate) fn splitter(&self, id: &'static str, kind: Split, vertical_bar: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = self.pal;
+        let d = div().id(id).flex_none().bg(p.line).hover(|d| d.bg(p.accent));
+        let d = if vertical_bar { d.w(px(5.)).h_full().cursor_col_resize() } else { d.h(px(5.)).w_full().cursor_row_resize() };
+        d.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                let (from, start) = match kind {
+                    Split::Tree => (f32::from(ev.position.x), this.tree_w),
+                    Split::Editor => (f32::from(ev.position.y), this.editor_h),
+                    Split::PlanDetail => (f32::from(ev.position.y), this.plan_h),
+                };
+                this.drag = Some(Drag { kind, from, start });
+                cx.stop_propagation();
+            }),
+        )
+    }
+
+    fn drag_to(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(d) = &self.drag else { return };
+        if ev.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
+            return;
+        }
+        match d.kind {
+            Split::Tree => self.tree_w = (d.start + f32::from(ev.position.x) - d.from).clamp(160.0, 900.0),
+            Split::Editor => self.editor_h = (d.start + f32::from(ev.position.y) - d.from).clamp(60.0, 800.0),
+            Split::PlanDetail => self.plan_h = (d.start - (f32::from(ev.position.y) - d.from)).clamp(60.0, 700.0),
+        }
+        cx.notify();
+    }
+
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.keystroke.modifiers;
         let key = ev.keystroke.key.as_str();
@@ -379,6 +457,31 @@ impl AppView {
             let q = self.quick.clone();
             q.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
+            return;
+        }
+        // Keys that belong to the open tab come first.
+        let active = match &self.screen {
+            Screen::Connected(c) => c.active_tab,
+            _ => None,
+        };
+        if let Some(id) = active {
+            if key == "escape" && self.has_open_edit(id) {
+                self.cancel_cell_edit(id, window, cx);
+                return;
+            }
+            if m.secondary(cx) && key == "w" {
+                self.close_tab(id, window, cx);
+                return;
+            }
+            if self.grid_focus.is_focused(window)
+                && let Some(g) = self.active_grid(id)
+                && self.grid_key(id, g, ev, window, cx)
+            {
+                return;
+            }
+        }
+        if m.secondary(cx) && key == "t" {
+            self.open_console_tab(None, window, cx);
             return;
         }
         if key == "escape" && self.quick_open {
@@ -515,6 +618,12 @@ impl Render for AppView {
             .key_context("Olifant")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_key(ev, window, cx)))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.drag_to(ev, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                if this.drag.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -885,7 +994,7 @@ impl AppView {
 
     // ---- connected ---------------------------------------------------------
 
-    fn render_connected(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn render_connected(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
         let Screen::Connected(c) = &self.screen else { return div() };
         let rows = c.tree.rows();
@@ -894,6 +1003,8 @@ impl AppView {
         let profile = c.profile.clone();
         let version = c.version.split_whitespace().next().unwrap_or_default().to_string();
         let detail = self.render_detail(cx);
+        let tab_bar = self.render_tab_bar(cx);
+        let tab_body = self.render_active_tab(window, cx);
         let n = rows.len();
         let scroll = self.tree_scroll.clone();
         let quick_open = self.quick_open;
@@ -924,6 +1035,9 @@ impl AppView {
                 };
                 this.dispatch(reqs);
                 cx.notify();
+            })))
+            .child(Button::new("new-console").primary().label("New console").on_click(cx.listener(|this, _, window, cx| {
+                this.open_console_tab(None, window, cx)
             })))
             .child(Button::new("refresh").label("Refresh").on_click(cx.listener(|this, _, _, cx| {
                 let reqs = match this.connected_mut() {
@@ -1054,10 +1168,72 @@ impl AppView {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(div().w(px(420.)).h_full().bg(p.panel).border_r_1().border_color(p.line).child(list))
-                    .child(div().id("detail").flex_1().h_full().overflow_y_scroll().child(detail)),
+                    .child(div().w(px(self.tree_w)).h_full().flex_none().bg(p.panel).child(list))
+                    .child(self.splitter("split-tree", Split::Tree, true, cx))
+                    .child(
+                        div().flex_1().h_full().min_w_0().flex().flex_col().child(tab_bar).child(match tab_body {
+                            Some(b) => div().flex_1().min_h_0().child(b).into_any_element(),
+                            None => div().id("detail").flex_1().min_h_0().overflow_y_scroll().child(detail).into_any_element(),
+                        }),
+                    ),
             )
             .children(overlay)
+    }
+
+    /// Which result of a tab the grid keys act on.
+    fn active_grid(&self, id: u64) -> Option<usize> {
+        match &self.tab(id)?.kind {
+            TabKind::Console(c) => c.link.active,
+            TabKind::Table(_) => Some(0),
+            _ => None,
+        }
+    }
+
+    /// What the selected tree item can open.
+    fn node_actions(&self, cx: &mut Context<Self>) -> Div {
+        let p = self.pal;
+        let Screen::Connected(c) = &self.screen else { return div() };
+        let Some(node) = c.tree.selected_node() else { return div() };
+        let mut row = div().flex().flex_wrap().gap_2();
+        match node.kind {
+            NodeKind::Object(kind) => {
+                let (db, schema, name, oid) = (node.db.clone().unwrap_or_default(), node.schema.clone().unwrap_or_default(), node.label.clone(), node.oid.unwrap_or(0));
+                if matches!(kind, ObjectKind::Table | ObjectKind::PartitionedTable | ObjectKind::View | ObjectKind::MaterializedView | ObjectKind::ForeignTable) {
+                    let (db2, schema2, name2) = (db.clone(), schema.clone(), name.clone());
+                    row = row.child(Button::new("act-open").primary().label("Open data").on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_table_tab(db2.clone(), schema2.clone(), name2.clone(), oid, kind, window, cx)
+                    })));
+                    let (schema3, name3) = (schema.clone(), name.clone());
+                    row = row.child(Button::new("act-select").label("Query in console").on_click(cx.listener(move |this, _, window, cx| {
+                        let q = |s: &str| format!("\"{}\"", s.replace('\"', "\"\""));
+                        this.open_console_tab(Some(format!("select * from {}.{} limit 100;", q(&schema3), q(&name3))), window, cx)
+                    })));
+                }
+                let title = name.clone();
+                row = row.child(Button::new("act-ddl").label("Show DDL").on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_ddl_tab(title.clone(), db.clone(), DdlTarget::Object { oid, kind }, window, cx)
+                })));
+            }
+            NodeKind::Leaf => {
+                if let Some((db, table_oid, group, name)) = c.tree.leaf_ddl(&node.key) {
+                    let target = match group {
+                        GroupKind::Indexes => Some(DdlTarget::Index { table_oid, name: name.clone() }),
+                        GroupKind::Keys | GroupKind::Constraints => Some(DdlTarget::Constraint { table_oid, name: name.clone() }),
+                        GroupKind::Triggers => Some(DdlTarget::Trigger { table_oid, name: name.clone() }),
+                        GroupKind::Policies => Some(DdlTarget::Policy { table_oid, name: name.clone() }),
+                        _ => None,
+                    };
+                    if let Some(t) = target {
+                        row = row.child(Button::new("act-leaf-ddl").label("Show DDL").on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_ddl_tab(name.clone(), db.clone(), t.clone(), window, cx)
+                        })));
+                    }
+                }
+            }
+            _ => {}
+        }
+        let _ = p;
+        row
     }
 
     fn connected_selected(&self) -> Option<String> {
@@ -1067,7 +1243,7 @@ impl AppView {
         }
     }
 
-    fn render_detail(&self, _cx: &mut Context<Self>) -> Div {
+    fn render_detail(&self, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
         let Screen::Connected(c) = &self.screen else { return div() };
         let Some(node) = c.tree.selected_node() else {
@@ -1087,6 +1263,7 @@ impl AppView {
             Some(s) => format!("{kind} in schema {s}"),
             None => kind,
         }));
+        d = d.child(self.node_actions(cx));
         if let Some(t) = &node.detail {
             d = d.child(div().font_family("monospace").text_xs().text_color(p.t2).child(t.clone()));
         }

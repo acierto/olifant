@@ -2,6 +2,7 @@
 //! connection. Knows nothing about the UI.
 
 mod cache;
+pub mod ddl;
 pub mod error;
 pub mod fuzzy;
 pub mod model;

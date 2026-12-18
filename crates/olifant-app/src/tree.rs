@@ -667,6 +667,21 @@ impl Tree {
     }
 
     /// Object-level node info for the detail pane.
+    /// For a leaf in a table's index, constraint, key, trigger or policy list:
+    /// the database, the table's oid, the kind of list and the item's name.
+    pub fn leaf_ddl(&self, key: &str) -> Option<(String, u32, GroupKind, String)> {
+        let leaf = self.find(key)?;
+        if leaf.kind != NodeKind::Leaf {
+            return None;
+        }
+        let (gkey, _) = key.rsplit_once('/')?;
+        let group = self.find(gkey)?;
+        let NodeKind::Group(g) = group.kind else { return None };
+        let (tkey, _) = gkey.rsplit_once("/grp:")?;
+        let table = self.find(tkey)?;
+        Some((table.db.clone()?, table.oid?, g, leaf.label.clone()))
+    }
+
     pub fn selected_node(&self) -> Option<&Node> {
         self.selected.as_deref().and_then(|k| self.find(k))
     }

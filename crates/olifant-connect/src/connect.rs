@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_postgres::tls::MakeTlsConnect;
-use tokio_postgres::{Client, Config, NoTls};
+use tokio_postgres::{AsyncMessage, CancelToken, Client, Config, NoTls};
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 /// How long a connection attempt may take before it fails with `Timeout`.
@@ -17,7 +18,43 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct Connection {
     pub client: Client,
     pub server_version: String,
+    cancel: CancelToken,
     task: JoinHandle<()>,
+}
+
+impl Connection {
+    /// Identifies this session to the server, for [`cancel_query`].
+    pub fn cancel_token(&self) -> CancelToken {
+        self.cancel.clone()
+    }
+}
+
+/// A message the server sent outside any result: `RAISE NOTICE`, warnings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub severity: String,
+    pub message: String,
+}
+
+/// Drive the connection until it closes, forwarding notices when asked to.
+fn drive<S, T>(mut conn: tokio_postgres::Connection<S, T>, notices: Option<UnboundedSender<Notice>>) -> JoinHandle<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    tokio::spawn(async move {
+        loop {
+            match std::future::poll_fn(|cx| conn.poll_message(cx)).await {
+                Some(Ok(AsyncMessage::Notice(n))) => {
+                    if let Some(tx) = &notices {
+                        let _ = tx.send(Notice { severity: n.severity().to_string(), message: n.message().to_string() });
+                    }
+                }
+                Some(Ok(_)) => {}
+                _ => break,
+            }
+        }
+    })
 }
 
 impl Drop for Connection {
@@ -48,7 +85,19 @@ pub async fn connect(
     password: Option<String>,
     cancelled: impl Future<Output = ()> + Send,
 ) -> Result<Connection, ConnectError> {
-    let attempt = connect_inner(dialer, profile, database, password);
+    connect_with_notices(dialer, profile, database, password, None, cancelled).await
+}
+
+/// Like [`connect`], and sends server notices to `notices` while the connection lives.
+pub async fn connect_with_notices(
+    dialer: Arc<dyn Dialer>,
+    profile: Profile,
+    database: Option<String>,
+    password: Option<String>,
+    notices: Option<UnboundedSender<Notice>>,
+    cancelled: impl Future<Output = ()> + Send,
+) -> Result<Connection, ConnectError> {
+    let attempt = connect_inner(dialer, profile, database, password, notices);
     tokio::select! {
         r = tokio::time::timeout(CONNECT_TIMEOUT, attempt) => match r {
             Ok(r) => r,
@@ -63,6 +112,7 @@ async fn connect_inner(
     profile: Profile,
     database: Option<String>,
     password: Option<String>,
+    notices: Option<UnboundedSender<Notice>>,
 ) -> Result<Connection, ConnectError> {
     let password = match dialer.iam_password().await? {
         Some(token) => Some(token),
@@ -87,7 +137,7 @@ async fn connect_inner(
         PgTls::None => {
             cfg.ssl_mode(tokio_postgres::config::SslMode::Disable);
             let (client, conn) = cfg.connect_raw(stream, NoTls).await.map_err(ConnectError::from_pg)?;
-            (client, tokio::spawn(async move { let _ = conn.await; }))
+            (client, drive(conn, notices.clone()))
         }
         PgTls::Negotiate { config, mode } => {
             cfg.ssl_mode(match mode {
@@ -99,7 +149,7 @@ async fn connect_inner(
             let tls = MakeTlsConnect::<crate::dialer::Stream>::make_tls_connect(&mut maker, &dialer.host())
                 .map_err(|_| ConnectError::Tls("invalid host name for TLS".into()))?;
             let (client, conn) = cfg.connect_raw(stream, tls).await.map_err(ConnectError::from_pg)?;
-            (client, tokio::spawn(async move { let _ = conn.await; }))
+            (client, drive(conn, notices.clone()))
         }
     };
 
@@ -113,5 +163,23 @@ async fn connect_inner(
             _ => None,
         })
         .unwrap_or_default();
-    Ok(Connection { client, server_version, task })
+    let cancel = client.cancel_token();
+    Ok(Connection { client, server_version, cancel, task })
+}
+
+/// Ask the server to cancel the statement running on the session `token`
+/// belongs to. Opens a short second connection through `dialer`, so it works
+/// for Cloud SQL too.
+pub async fn cancel_query(dialer: &Arc<dyn Dialer>, token: &CancelToken) -> Result<(), ConnectError> {
+    let Dialed { stream, tls } = dialer.dial().await?;
+    let r = match tls {
+        PgTls::None => token.cancel_query_raw(stream, NoTls).await,
+        PgTls::Negotiate { config, .. } => {
+            let mut maker = MakeRustlsConnect::new((*config).clone());
+            let tls = MakeTlsConnect::<crate::dialer::Stream>::make_tls_connect(&mut maker, &dialer.host())
+                .map_err(|_| ConnectError::Tls("invalid host name for TLS".into()))?;
+            token.cancel_query_raw(stream, tls).await
+        }
+    };
+    r.map_err(ConnectError::from_pg)
 }

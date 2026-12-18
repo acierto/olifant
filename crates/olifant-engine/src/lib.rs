@@ -5,11 +5,22 @@
 //! All database and network work runs on the engine's own Tokio runtime, so
 //! no call here blocks the caller.
 
+pub mod classify;
+pub mod console;
+pub mod edit;
+pub mod history;
+pub mod split;
+pub mod value;
+
 use olifant_catalog::{
     Catalog, DatabaseInfo, Object, QuickOpenHit, SchemaInfo, ServerObjects, TableDetails,
 };
 use olifant_connect::{ConnectError, Dialer, Profile, build_dialer, connect};
+pub use console::{
+    CloseReason, ColumnInfo, ConsoleEvent, ConsoleId, ErrorInfo, Fetch, Outcome, ResultId, RunId, TxnState,
+};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
@@ -61,6 +72,12 @@ pub enum Event {
         schema: String,
         result: NodeResult<Arc<Vec<Object>>>,
     },
+    /// DDL text for an object of the tree.
+    Ddl {
+        session: SessionId,
+        request: RequestId,
+        result: Result<String, String>,
+    },
     TableDetails {
         session: SessionId,
         database: String,
@@ -72,12 +89,14 @@ pub enum Event {
         query: String,
         hits: Vec<QuickOpenHit>,
     },
+    Console(ConsoleEvent),
 }
 
-struct Session {
-    profile: Profile,
-    dialer: Arc<dyn Dialer>,
-    password: Option<String>,
+pub(crate) struct Session {
+    id: SessionId,
+    pub(crate) profile: Profile,
+    pub(crate) dialer: Arc<dyn Dialer>,
+    pub(crate) password: Option<String>,
     /// One catalog connection per database; opened on first use.
     catalogs: AsyncMutex<HashMap<String, Arc<Catalog>>>,
 }
@@ -108,19 +127,22 @@ impl Session {
     }
 }
 
-struct Inner {
+pub(crate) struct Inner {
     next_id: AtomicU64,
     sessions: Mutex<HashMap<SessionId, Arc<Session>>>,
     pending: Mutex<HashMap<RequestId, Arc<Notify>>>,
     shut_down: AtomicBool,
+    consoles: Mutex<HashMap<ConsoleId, Arc<console::Console>>>,
+    history_path: Option<PathBuf>,
+    idle_timeout_ms: AtomicU64,
 }
 
 /// Cloneable handle the UI keeps. Every method returns at once.
 #[derive(Clone)]
 pub struct Handle {
-    rt: tokio::runtime::Handle,
+    pub(crate) rt: tokio::runtime::Handle,
     tx: UnboundedSender<Event>,
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
 }
 
 /// Owns the core's runtime. Keep it alive for as long as the app runs.
@@ -132,6 +154,14 @@ pub struct Engine {
 impl Engine {
     /// Start the core on its own runtime. Events arrive on the returned receiver.
     pub fn start() -> std::io::Result<(Engine, UnboundedReceiver<Event>)> {
+        Self::start_with_history(history::default_path())
+    }
+
+    /// Like [`Engine::start`], keeping statement history at `history` (none when `None`).
+    pub fn start_with_history(history: Option<PathBuf>) -> std::io::Result<(Engine, UnboundedReceiver<Event>)> {
+        if let Some(p) = &history {
+            let _ = history::trim(p);
+        }
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("olifant-core")
@@ -146,9 +176,17 @@ impl Engine {
                 sessions: Mutex::default(),
                 pending: Mutex::default(),
                 shut_down: AtomicBool::new(false),
+                consoles: Mutex::default(),
+                history_path: history,
+                idle_timeout_ms: AtomicU64::new(console::IDLE_TIMEOUT.as_millis() as u64),
             }),
         };
         Ok((Engine { runtime: Some(runtime), handle }, rx))
+    }
+
+    /// How long a result may sit unused inside the console's own transaction before it is closed.
+    pub fn set_idle_timeout(&self, d: std::time::Duration) {
+        self.handle.inner.idle_timeout_ms.store(d.as_millis() as u64, Ordering::Relaxed);
     }
 
     pub fn handle(&self) -> Handle {
@@ -167,15 +205,15 @@ impl Drop for Engine {
 }
 
 impl Handle {
-    fn next(&self) -> u64 {
+    pub(crate) fn next(&self) -> u64 {
         self.inner.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn send(&self, e: Event) {
+    pub(crate) fn send(&self, e: Event) {
         let _ = self.tx.send(e);
     }
 
-    fn session(&self, id: SessionId) -> Option<Arc<Session>> {
+    pub(crate) fn session(&self, id: SessionId) -> Option<Arc<Session>> {
         self.inner.sessions.lock().unwrap().get(&id).cloned()
     }
 
@@ -223,6 +261,7 @@ impl Handle {
         let version = catalog.server_version().to_string();
         let id = SessionId(self.next());
         let session = Arc::new(Session {
+            id,
             profile: profile.clone(),
             dialer,
             password,
@@ -241,7 +280,9 @@ impl Handle {
 
     /// Close a session and all its connections.
     pub fn disconnect(&self, session: SessionId) {
-        if self.inner.sessions.lock().unwrap().remove(&session).is_some() {
+        let removed = self.inner.sessions.lock().unwrap().remove(&session);
+        if let Some(s) = removed {
+            self.close_consoles_of(&s);
             self.send(Event::Disconnected { session });
         }
     }
@@ -288,6 +329,16 @@ impl Handle {
             let result = cat.table_details(oid, refresh).await.map_err(|e| e.to_string());
             this.send(Event::TableDetails { session, database: db, oid, result });
         });
+    }
+
+    /// DDL text for an object or one of its parts. Answers with `Ddl`.
+    pub fn load_ddl(&self, session: SessionId, database: &str, target: olifant_catalog::ddl::DdlTarget) -> RequestId {
+        let request = RequestId(self.next());
+        self.with_catalog(session, Some(database), move |this, cat| async move {
+            let result = cat.ddl(&target).await.map_err(|e| e.to_string());
+            this.send(Event::Ddl { session, request, result });
+        });
+        request
     }
 
     /// Fuzzy search over everything loaded so far in the session.
