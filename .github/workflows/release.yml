@@ -25,6 +25,8 @@ jobs:
           V=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="olifant-app"))')
           test "v$V" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version $V"; exit 1; }
       - run: cargo test --workspace
+      - name: Install the SVG renderer used for the app icon
+        run: brew install librsvg
       - run: ./scripts/package-macos.sh
       - name: Publish the release
         env:
