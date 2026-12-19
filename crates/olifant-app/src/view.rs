@@ -455,6 +455,11 @@ impl AppView {
         })
         .detach();
         state.update(cx, |s, cx| s.focus(window, cx));
+        cx.spawn_in(window, async move |_this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
+            let _ = cx.update(|window, cx| window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx));
+        })
+        .detach();
         self.rename = Some(state);
         self.tree_menu = None;
         cx.notify();
