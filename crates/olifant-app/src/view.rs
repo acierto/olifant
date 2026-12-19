@@ -1164,6 +1164,34 @@ impl AppView {
             .child(glow(260., 380., 560., gpui::hsla(0.60, 0.7, 0.55, 0.16)))
             .child(glow(-160., 520., 520., gpui::hsla(0.74, 0.7, 0.5, 0.12)))
             .child(glow(330., 520., 300., gpui::hsla(0.60, 0.5, 0.12, 0.7)))
+            .child({
+                // A faint table behind the headline, like the design's backdrop.
+                let cols = ["email", "full_name", "created_at"];
+                let rows = [["ann@example.com", "Ann Lee", "2026-12-18 12:14"], ["bob@example.com", "Bob", "2026-12-18 12:14"], ["chen@example.com", "Chen Wei", "2026-12-18 13:02"]];
+                let cell = |t: &str, a: f32, hl: u8| {
+                    div()
+                        .w(px(132.))
+                        .h(px(28.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .border_r_1()
+                        .border_b_1()
+                        .border_color(white(0.09))
+                        .font_family(crate::theme::MONO)
+                        .text_size(px(11.))
+                        .text_color(white(a))
+                        .when(hl == 1, |d| d.bg(gpui::hsla(0.11, 0.85, 0.66, 0.2)))
+                        .when(hl == 2, |d| d.border_2().border_color(rgb(0x6AA7FF)))
+                        .child(t.to_string())
+                };
+                let mut table = div().absolute().left(px(140.)).top(px(84.)).flex().flex_col();
+                table = table.child(div().flex().children(cols.iter().map(|c| cell(c, 0.42, 0))));
+                for (ri, r) in rows.iter().enumerate() {
+                    table = table.child(div().flex().children(r.iter().enumerate().map(|(ci, c)| cell(c, 0.24, if ri == 0 && ci == 1 { 1 } else if ri == 1 && ci == 2 { 2 } else { 0 }))));
+                }
+                table
+            })
             .child(div().absolute().left(px(448.)).top(px(560.)).child(crate::assets::icon("mascot", 160.).text_color(white(0.1))))
             .child(div().absolute().left(px(528.)).top(px(640.)).size(px(0.)).child(div().size(px(36.)).rounded_full().bg(gpui::hsla(0.6, 0.9, 0.7, 0.6))))
             .child(
