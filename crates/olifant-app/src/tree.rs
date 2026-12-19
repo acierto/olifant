@@ -189,6 +189,13 @@ impl Tree {
             n.load = Load::Loading;
             out.push(Request::Databases { refresh: false });
         }
+        // Roles and extensions feed the server overview, so load them up front.
+        for key in ["server/Roles", "server/Extensions"] {
+            if let Some(n) = self.find_mut(key) {
+                n.load = Load::Loading;
+            }
+        }
+        out.push(Request::ServerObjects { refresh: false });
         out
     }
 
@@ -277,6 +284,22 @@ impl Tree {
         let n = self.find_mut(key).unwrap();
         n.expanded = now_open;
         if req.is_some() {
+            n.load = Load::Loading;
+        }
+        req.into_iter().collect()
+    }
+
+    /// Ask for the selected node's contents without opening it, so its overview can show them.
+    pub fn load_selected(&mut self) -> Vec<Request> {
+        let Some(key) = self.selected.clone() else { return vec![] };
+        let Some(n) = self.find(&key) else { return vec![] };
+        if !n.expandable() || n.load != Load::Idle {
+            return vec![];
+        }
+        let req = self.lazy_request(&key, false);
+        if req.is_some()
+            && let Some(n) = self.find_mut(&key)
+        {
             n.load = Load::Loading;
         }
         req.into_iter().collect()

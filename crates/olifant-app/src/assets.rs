@@ -8,13 +8,16 @@ const ICONS: &[(&str, &str)] = &[
     ("icons/olifant-chev-d.svg", include_str!("../assets/icons/chev-d.svg")),
     ("icons/olifant-chev-r.svg", include_str!("../assets/icons/chev-r.svg")),
     ("icons/olifant-clock.svg", include_str!("../assets/icons/clock.svg")),
+    ("icons/olifant-cloud.svg", include_str!("../assets/icons/cloud.svg")),
     ("icons/olifant-copy.svg", include_str!("../assets/icons/copy.svg")),
     ("icons/olifant-db.svg", include_str!("../assets/icons/db.svg")),
     ("icons/olifant-down.svg", include_str!("../assets/icons/down.svg")),
     ("icons/olifant-filter.svg", include_str!("../assets/icons/filter.svg")),
     ("icons/olifant-fn.svg", include_str!("../assets/icons/fn.svg")),
     ("icons/olifant-key.svg", include_str!("../assets/icons/key.svg")),
+    ("icons/olifant-logo.svg", include_str!("../assets/icons/logo.svg")),
     ("icons/olifant-moon.svg", include_str!("../assets/icons/moon.svg")),
+    ("icons/olifant-pencil.svg", include_str!("../assets/icons/pencil.svg")),
     ("icons/olifant-plan.svg", include_str!("../assets/icons/plan.svg")),
     ("icons/olifant-play.svg", include_str!("../assets/icons/play.svg")),
     ("icons/olifant-plus.svg", include_str!("../assets/icons/plus.svg")),
@@ -54,4 +57,10 @@ impl AssetSource for Assets {
 pub fn icon(name: &str, dim: f32) -> gpui_kit::Svg {
     use gpui_kit::*;
     svg().path(SharedString::from(format!("icons/olifant-{name}.svg"))).size(px(dim)).flex_none()
+}
+
+/// The Olifant logo in colour (a tinted `icon()` would flatten it to one colour).
+pub fn logo(dim: f32) -> impl gpui_kit::IntoElement {
+    use gpui_kit::*;
+    img("icons/olifant-logo.svg").size(px(dim)).flex_none()
 }

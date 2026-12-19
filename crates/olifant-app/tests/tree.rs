@@ -18,7 +18,7 @@ fn labels(t: &Tree) -> Vec<String> {
 fn loaded() -> Tree {
     let mut t = Tree::new("fixture", "app");
     let reqs = t.initial_requests();
-    assert_eq!(reqs, vec![Request::Databases { refresh: false }]);
+    assert_eq!(reqs, vec![Request::Databases { refresh: false }, Request::ServerObjects { refresh: false }]);
     t.set_databases(Ok(&[db("app"), db("other")]));
     let reqs = t.toggle(&Tree::db_key("app"));
     assert_eq!(reqs, vec![Request::Schemas { db: "app".into(), refresh: false }]);
@@ -27,9 +27,9 @@ fn loaded() -> Tree {
 }
 
 #[test]
-fn connecting_asks_only_for_databases() {
+fn connecting_asks_for_databases_and_server_objects() {
     let mut t = Tree::new("fixture", "app");
-    assert_eq!(t.initial_requests(), vec![Request::Databases { refresh: false }]);
+    assert_eq!(t.initial_requests(), vec![Request::Databases { refresh: false }, Request::ServerObjects { refresh: false }]);
     assert_eq!(labels(&t), ["fixture", "  Databases", "  Roles", "  Extensions"]);
 }
 
