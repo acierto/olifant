@@ -127,6 +127,19 @@ impl AppView {
     /// Add a tab and show it.
     pub(super) fn add_tab(&mut self, kind: TabKind, cx: &mut Context<Self>) -> u64 {
         let Screen::Connected(c) = &mut self.screen else { return 0 };
+        let item = match &kind {
+            TabKind::Table(t) => Some(("table", format!("{}.{}", t.schema, t.table), None, Some((t.oid, t.kind.label().to_string())), t.db.clone())),
+            TabKind::Console(t) => Some(("console", t.title.clone(), None, None, String::new())),
+            TabKind::Plan(t) => Some(("plan", t.title.clone(), Some(t.sql.clone()), None, String::new())),
+            _ => None,
+        };
+        if let Some((k, name, sql, oid, tdb)) = item {
+            let (pid, pname) = (c.profile.id.clone(), c.profile.name.clone());
+            let db = if tdb.is_empty() { c.tree.current_db().to_string() } else { tdb };
+            self.recent_store.push(crate::recent::Item { profile_id: pid, profile_name: pname, kind: k.into(), name, database: db, sql, oid: oid.as_ref().map(|o| o.0), obj_kind: oid.map(|o| o.1), at: olifant_engine::history::now() });
+            self.recent_store.save();
+        }
+        let Screen::Connected(c) = &mut self.screen else { return 0 };
         c.next_tab += 1;
         let id = c.next_tab;
         c.tabs.push(Tab { id, kind });

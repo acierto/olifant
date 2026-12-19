@@ -10,6 +10,24 @@ use olifant_catalog::ddl::DdlTarget;
 use olifant_catalog::ObjectKind;
 
 impl AppView {
+    /// After connecting: reopen the tab the start page's Jump back in asked for.
+    pub(crate) fn open_server_or_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.pending_tab.take() else { return };
+        match item.kind.as_str() {
+            "table" => {
+                let (schema, table) = item.name.split_once('.').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((String::new(), item.name.clone()));
+                let kind = [ObjectKind::Table, ObjectKind::PartitionedTable, ObjectKind::View, ObjectKind::MaterializedView, ObjectKind::ForeignTable]
+                    .into_iter()
+                    .find(|k| Some(k.label()) == item.obj_kind.as_deref())
+                    .unwrap_or(ObjectKind::Table);
+                if let Some(oid) = item.oid {
+                    self.open_table_tab(item.database.clone(), schema, table, oid, kind, window, cx);
+                }
+            }
+            _ => self.open_console_tab(item.sql.clone(), window, cx),
+        }
+    }
+
     pub(crate) fn set_status(&mut self, text: impl Into<String>) {
         if let Screen::Connected(c) = &mut self.screen {
             c.status = text.into();

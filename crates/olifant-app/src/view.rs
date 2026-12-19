@@ -131,6 +131,11 @@ pub struct AppView {
     ov_filter: Option<(String, GroupKind)>,
     /// Latest console history, for "Used … ago" and "Jump back in" on the start page.
     recent: Vec<olifant_engine::history::Entry>,
+    pub(crate) recent_store: crate::recent::Recent,
+    /// A row whose delete is waiting for its confirmation.
+    confirm_delete: Option<String>,
+    /// Opened once the connection is up (Jump back in).
+    pending_tab: Option<crate::recent::Item>,
     /// The grid takes keys (arrows, copy, delete) while this has focus.
     grid_focus: FocusHandle,
     /// Ask the next render to focus the tree, so keys work without a click first.
@@ -205,6 +210,9 @@ impl AppView {
             connecting_password: None,
             ov_filter: None,
             recent: load_recent(),
+            recent_store: crate::recent::Recent::load(),
+            confirm_delete: None,
+            pending_tab: None,
             grid_focus: cx.focus_handle(),
             want_focus: true,
         };
@@ -257,7 +265,13 @@ impl AppView {
                     next_tab: 0,
                 }));
                 self.banner = None;
+                if let Screen::Connected(c) = &self.screen {
+                    self.recent_store.versions.insert(c.profile.id.clone(), c.version.clone());
+                    self.recent_store.used.insert(c.profile.id.clone(), olifant_engine::history::now());
+                    self.recent_store.save();
+                }
                 self.dispatch(reqs);
+                self.open_server_or_pending(window, cx);
             }
             Event::ConnectFailed { request, error } => {
                 if self.conn_test_event(request, None, Some(error.to_string()), cx) {
@@ -973,21 +987,7 @@ impl AppView {
 
         let banner = self.banner.clone();
         let body: AnyElement = match &self.screen {
-            Screen::Connecting { request, profile } => {
-                let request = *request;
-                div()
-                    .p_6()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(div().text_lg().child(format!("Connecting to {}…", profile.name)))
-                    .child(div().text_color(p.t3).child(mode_label(profile)))
-                    .child(self.gbtn("cancel", None, "Cancel", GBtn::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
-                        this.handle.cancel_connect(request);
-                        cx.notify();
-                    })))
-                    .into_any_element()
-            }
+            Screen::Connecting { .. } => self.render_home(cx).into_any_element(),
             Screen::Password { profile } => {
                 let prof = profile.clone();
                 div()
@@ -1027,113 +1027,181 @@ impl AppView {
             .child(top_bar)
             .when_some(banner, |d, b| d.child(div().mx_3().mt_3().p_2().rounded_md().bg(p.amber_bg).text_color(p.red).child(b)))
             .child(div().id("main").flex_1().min_h_0().overflow_y_scroll().child(body))
+            .child(
+                div()
+                    .h(px(26.))
+                    .flex_none()
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .border_t_1()
+                    .border_color(p.line)
+                    .bg(p.panel)
+                    .text_size(px(12.))
+                    .text_color(p.t3)
+                    .child(div().size(px(8.)).rounded_full().bg(p.t3))
+                    .child("Not connected")
+                    .child(div().flex_1())
+                    .child(format!("{} saved connection{}", self.store.list().len(), if self.store.list().len() == 1 { "" } else { "s" })),
+            )
     }
 
-    /// The home page: saved connections, Cloud SQL, recent work and shortcuts.
+    /// The home page (spec "Start page"): saved connections, Cloud SQL, recent work and shortcuts.
     fn render_home(&mut self, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
         let filter = self.profile_filter.read(cx).value().to_lowercase();
         let now = olifant_engine::history::now();
-        let profiles: Vec<Profile> =
-            self.store.list().iter().filter(|x| filter.is_empty() || x.name.to_lowercase().contains(&filter)).cloned().collect();
-        let tints = [p.c_fn, p.c_view, p.c_table, p.c_seq];
+        let connecting_id = match &self.screen {
+            Screen::Connecting { profile, .. } => Some(profile.id.clone()),
+            _ => None,
+        };
+        let all = self.store.list().len();
+        let profiles: Vec<Profile> = self
+            .store
+            .list()
+            .iter()
+            .filter(|x| {
+                filter.is_empty()
+                    || [x.name.clone(), mode_label(x), x.database.clone()].iter().any(|f| f.to_lowercase().contains(&filter))
+            })
+            .cloned()
+            .collect();
+        let mut profiles = profiles;
+        // Most recently used first; never used keep the saved order.
+        profiles.sort_by_key(|x| std::cmp::Reverse(self.last_used(&x.id)));
 
-        let mut card = div().flex().flex_col().rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).overflow_hidden();
+        let mut card = div().flex().flex_col().rounded(px(10.)).border_1().border_color(p.line).bg(p.bg).overflow_hidden();
         if profiles.is_empty() {
-            card = card.child(div().p_4().text_color(p.t3).child(if self.store.list().is_empty() {
-                "No connections yet. Create one to get started."
-            } else {
-                "No connection matches the filter."
-            }));
+            card = card.child(div().p_4().text_color(p.t3).child(if all == 0 { "No saved connections yet." } else { "No connections match that filter." }));
         }
         let count = profiles.len();
+        let confirm = self.confirm_delete.clone();
         for (i, prof) in profiles.into_iter().enumerate() {
             let id = prof.id.clone();
-            let (id_edit, id_dup, id_del) = (prof.id.clone(), prof.id.clone(), prof.id.clone());
-            let for_connect = prof.clone();
-            let tint = tints[i % tints.len()];
-            let used = self.recent.iter().filter(|e| e.profile_id == prof.id).map(|e| e.at).max().map(|at| format!("Used {}", ago(now, at)));
-            let icon_btn = |key: String, name: &str| {
-                div()
-                    .id(SharedString::from(key))
-                    .size(px(28.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(p.raised))
-                    .child(crate::assets::icon(name, 14.).text_color(p.t2))
+            let tint = p.conn[(prof.color as usize) % 5];
+            let version = self.recent_store.versions.get(&prof.id).cloned();
+            let used = match self.last_used(&prof.id) {
+                0 => "Never used".to_string(),
+                at => format!("Used {}", ago(now, at)),
             };
-            let connect = self
-                .gbtn(SharedString::from(format!("c-{id}")), None, "Connect", if i == 0 { GBtn::Primary } else { GBtn::Outline }, false)
-                .on_click(cx.listener(move |this, _, _, cx| this.connect_profile(for_connect.clone(), None, cx)));
-            card = card.child(
+            let is_connecting = connecting_id.as_deref() == Some(id.as_str());
+            let is_confirm = confirm.as_deref() == Some(id.as_str());
+            let (id_edit, id_dup, id_del, id_name, id_del_ask) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+            let for_connect = prof.clone();
+            let right: AnyElement = if is_connecting {
                 div()
-                    .id(SharedString::from(format!("profile-{id}")))
-                    .px(px(16.))
-                    .py(px(14.))
+                    .h(px(28.))
+                    .px(px(12.))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .when(i + 1 < count, |d| d.border_b_1().border_color(p.line2))
+                    .gap(px(8.))
+                    .rounded_full()
+                    .bg(p.sel)
+                    .text_color(p.accent)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(crate::assets::icon("refresh", 13.).text_color(p.accent))
+                    .child("Connecting…")
+                    .into_any_element()
+            } else if is_confirm {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().text_color(p.t2).child("Delete this connection?"))
+                    .child(self.gbtn(SharedString::from(format!("dy-{id}")), None, "Delete", GBtn::Outline, false).text_color(p.red).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Err(e) = this.store.delete(&id_del) {
+                            this.banner = Some(e.to_string());
+                        }
+                        this.confirm_delete = None;
+                        cx.notify();
+                    })))
+                    .child(self.gbtn(SharedString::from(format!("dn-{id}")), None, "Cancel", GBtn::Ghost, false).on_click(cx.listener(|this, _, _, cx| {
+                        this.confirm_delete = None;
+                        cx.notify();
+                    })))
+                    .into_any_element()
+            } else {
+                let ib = |key: String, icon: &str| ui::icon_button(&p, SharedString::from(key), icon, None);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
                     .child(
                         div()
-                            .size(px(40.))
-                            .flex_none()
-                            .rounded(px(8.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(tint.opacity(0.14))
-                            .child(crate::assets::icon("db", 20.).text_color(tint)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(div().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(prof.name.clone()))
-                                    .when(prof.production, |d| d.child(self.badge("PRODUCTION")))
-                                    .when(prof.read_only, |d| d.child(div().text_xs().text_color(p.t3).child("read-only"))),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_family(crate::theme::MONO)
-                                    .text_color(p.t2)
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .child(format!("{} · {}", mode_label(&prof), prof.database)),
-                            ),
+                            .items_end()
+                            .mr(px(8.))
+                            .text_size(px(12.))
+                            .text_color(p.t3)
+                            .children(version.map(|v| div().whitespace_nowrap().child(v)))
+                            .child(div().whitespace_nowrap().child(used)),
                     )
-                    .when_some(used, |d, t| d.child(div().text_color(p.t2).text_size(px(12.)).flex_none().whitespace_nowrap().mr(px(6.)).child(t)))
-                    .child(icon_btn(format!("e-{id}"), "pencil").on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(p) = this.store.get(&id_edit).cloned() {
-                            this.open_connections_dialog(Some(p.id.clone()), window, cx);
-                        }
-                    })))
-                    .child(icon_btn(format!("d-{id}"), "copy").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(ib(format!("e-{id}"), "pencil").on_click(cx.listener(move |this, _, window, cx| this.open_connections_dialog(Some(id_edit.clone()), window, cx))))
+                    .child(ib(format!("d-{id}"), "copy").on_click(cx.listener(move |this, _, _, cx| {
                         if let Err(e) = this.store.duplicate(&id_dup) {
                             this.banner = Some(e.to_string());
                         }
                         cx.notify();
                     })))
-                    .child(icon_btn(format!("x-{id}"), "trash").on_click(cx.listener(move |this, _, _, cx| {
-                        if let Err(e) = this.store.delete(&id_del) {
-                            this.banner = Some(e.to_string());
-                        }
+                    .child(ib(format!("x-{id}"), "trash").on_click(cx.listener(move |this, _, _, cx| {
+                        this.confirm_delete = Some(id_del_ask.clone());
                         cx.notify();
                     })))
-                    .child(connect),
+                    .child(
+                        self.gbtn(SharedString::from(format!("c-{id}")), None, "Connect", if i == 0 { GBtn::Primary } else { GBtn::Outline }, false)
+                            .ml(px(6.))
+                            .on_click(cx.listener(move |this, _, _, cx| this.connect_profile(for_connect.clone(), None, cx))),
+                    )
+                    .into_any_element()
+            };
+            let name_area = div()
+                .id(SharedString::from(format!("name-{id}")))
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .cursor_pointer()
+                .child(ui::badge(&p, "db", tint).size(px(36.)).flex_none())
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(prof.name.clone()))
+                                .when(prof.production, |d| d.child(self.badge("PRODUCTION")))
+                                .when(prof.read_only, |d| d.child(div().text_xs().text_color(p.t3).child("read-only"))),
+                        )
+                        .child(div().text_size(px(12.)).font_family(crate::theme::MONO).text_color(p.t3).overflow_hidden().whitespace_nowrap().child(format!("{} · {}", mode_label(&prof), prof.database))),
+                )
+                .on_click({
+                    let pf = prof.clone();
+                    cx.listener(move |this, _, _, cx| {
+                        let _ = &id_name;
+                        this.connect_profile(pf.clone(), None, cx)
+                    })
+                });
+            card = card.child(
+                div()
+                    .id(SharedString::from(format!("profile-{id}")))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .when(is_connecting, |d| d.bg(p.sel.opacity(0.4)))
+                    .when(i + 1 < count, |d| d.border_b_1().border_color(p.line2))
+                    .child(name_area)
+                    .child(right),
             );
         }
 
@@ -1143,21 +1211,11 @@ impl AppView {
             .flex()
             .items_center()
             .gap(px(12.))
-            .rounded(px(8.))
+            .rounded(px(10.))
             .border_1()
             .border_color(p.line)
             .bg(p.bg)
-            .child(
-                div()
-                    .size(px(40.))
-                    .flex_none()
-                    .rounded(px(8.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(p.c_db.opacity(0.14))
-                    .child(crate::assets::icon("cloud", 20.).text_color(p.c_db)),
-            )
+            .child(ui::badge(&p, "cloud", p.c_db).size(px(36.)).flex_none())
             .child(
                 div()
                     .flex_1()
@@ -1165,21 +1223,20 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Google Cloud SQL"))
-                    .child(div().text_color(p.t2).whitespace_nowrap().overflow_hidden().child("Add an instance with your gcloud sign-in. No proxy to run.")),
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Google Cloud SQL"))
+                    .child(div().text_color(p.t2).child("Add an instance with your gcloud sign-in. No proxy to run.")),
             )
-            .child(self.gbtn("add-instance", None, "Add instance", GBtn::Outline, false).on_click(cx.listener(|this, _, window, cx| {
-                this.open_new_connection(Mode::CloudSql, window, cx)
-            })));
+            .child(self.gbtn("add-instance", None, "Add instance", GBtn::Outline, false).on_click(cx.listener(|this, _, window, cx| this.open_new_connection(Mode::CloudSql, window, cx))));
 
         let left = div()
-            .w(px(640.))
+            .w(px(620.))
+            .max_w_full()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Connect to a database"))
-            .child(div().mt(px(-10.)).text_color(p.t2).child("Pick a saved connection, or create a new one."))
+            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("Connect to a database"))
+            .child(div().mt(px(-10.)).text_color(p.t2).child(if all == 0 { "Create your first connection to get started." } else { "Pick a saved connection, or create a new one." }))
             .child(
                 div()
                     .flex()
@@ -1187,7 +1244,7 @@ impl AppView {
                     .child(
                         div()
                             .flex_1()
-                            .h(px(34.))
+                            .h(px(32.))
                             .px(px(10.))
                             .flex()
                             .items_center()
@@ -1199,96 +1256,81 @@ impl AppView {
                             .child(crate::assets::icon("search", 14.).text_color(p.t3))
                             .child(div().flex_1().min_w_0().child(Input::new(&self.profile_filter).appearance(false).cleanable(false))),
                     )
-                    .child(
-                        self.gbtn("new", Some("plus"), "New connection", GBtn::Outline, false)
-                            .h(px(34.))
-                            .on_click(cx.listener(|this, _, window, cx| this.open_new_connection(Mode::Direct, window, cx))),
-                    ),
+                    .child(self.gbtn("new", Some("plus"), "New connection", GBtn::Outline, false).h(px(32.)).bg(p.bg).on_click(cx.listener(|this, _, window, cx| this.open_new_connection(Mode::Direct, window, cx)))),
             )
             .child(card)
             .child(cloud);
 
-        // Jump back in: the latest distinct statements, each opening its connection.
-        let mut recent_rows: Vec<&olifant_engine::history::Entry> = vec![];
-        for e in &self.recent {
-            let first = e.sql.lines().next().unwrap_or("").trim();
-            if first.is_empty() || recent_rows.iter().any(|r| r.sql.lines().next().unwrap_or("").trim() == first && r.profile_id == e.profile_id) {
-                continue;
-            }
-            recent_rows.push(e);
-            if recent_rows.len() == 3 {
-                break;
-            }
+        // Jump back in: the latest consoles, tables and plans, each reconnecting and opening its tab.
+        let items: Vec<crate::recent::Item> = self.recent_store.items.iter().filter(|i| self.store.get(&i.profile_id).is_some()).take(5).cloned().collect();
+        let mut jump = div().flex().flex_col().rounded(px(10.)).border_1().border_color(p.line).bg(p.bg).overflow_hidden();
+        if items.is_empty() {
+            jump = jump.child(div().p_3().text_color(p.t3).child("Recent consoles and tables show up here."));
         }
-        let mut jump = div().flex().flex_col().rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).overflow_hidden();
-        let n_recent = recent_rows.len();
-        for (i, e) in recent_rows.into_iter().enumerate() {
-            let first: String = e.sql.lines().next().unwrap_or("").trim().chars().take(40).collect();
-            let profile = self.store.get(&e.profile_id).cloned();
+        let n_items = items.len();
+        for (i, it) in items.into_iter().enumerate() {
+            let (icon, color) = match it.kind.as_str() {
+                "table" => ("table", p.c_table),
+                "plan" => ("plan", p.c_view),
+                _ => ("term", p.c_fn),
+            };
+            let profile = self.store.get(&it.profile_id).cloned();
+            let sub = format!("{} · {}", it.profile_name, ago(now, it.at));
+            let name = it.name.clone();
             jump = jump.child(
                 div()
                     .id(("jump", i))
                     .px(px(14.))
-                    .py(px(10.))
+                    .py(px(9.))
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .when(i + 1 < n_recent, |d| d.border_b_1().border_color(p.line2))
-                    .when(profile.is_some(), |d| d.cursor_pointer().hover(|d| d.bg(p.panel)))
-                    .child(crate::assets::icon("term", 14.).text_color(p.c_fn))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.panel))
+                    .when(i + 1 < n_items, |d| d.border_b_1().border_color(p.line2))
+                    .child(crate::assets::icon(icon, 14.).text_color(color))
                     .child(
                         div()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(div().font_family(crate::theme::MONO).text_size(px(12.)).overflow_hidden().whitespace_nowrap().child(first))
-                            .child(div().text_size(px(12.)).text_color(p.t2).child(format!("{} · {}", e.profile_name, ago(now, e.at)))),
+                            .child(div().font_family(crate::theme::MONO).text_size(px(12.5)).overflow_hidden().whitespace_nowrap().child(name))
+                            .child(div().text_size(px(12.)).text_color(p.t3).child(sub)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(prof) = profile.clone() {
+                            this.pending_tab = Some(it.clone());
                             this.connect_profile(prof, None, cx);
                         }
                     })),
             );
         }
-        let key_row = |k: &str, text: &str| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .min_w(px(24.))
-                        .px(px(5.))
-                        .rounded(px(4.))
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.bg)
-                        .text_size(px(11.))
-                        .text_color(p.t3)
-                        .flex()
-                        .justify_center()
-                        .child(k.to_string()),
-                )
-                .child(div().text_color(p.t2).child(text.to_string()))
-        };
-        let label = |t: &str| div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(p.t2).child(t.to_string());
+        let key_row = |k: &str, text: &str| div().flex().items_center().gap(px(8.)).child(ui::kbd(&p, k)).child(div().text_color(p.t2).child(text.to_string()));
+        let label = |t: &str| ui::section_label(&p, t);
         let right = div()
-            .w(px(300.))
+            .w(px(320.))
+            .max_w_full()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(10.))
-            .pt(px(6.))
-            .when(n_recent > 0, |d| d.child(label("Jump back in")).child(jump).child(div().h(px(6.))))
+            .pt(px(4.))
+            .child(label("Jump back in"))
+            .child(jump)
+            .child(div().h(px(6.)))
             .child(label("Shortcuts"))
             .child(key_row("↵", "Connect to the first connection"))
             .child(key_row("⌘N", "New connection"))
-            .child(key_row("⌘F", "Filter connections"));
+            .child(key_row("⌘F", "Focus the filter"));
 
-        div().flex().justify_center().pt(px(56.)).pb(px(40.)).child(div().flex().gap(px(36.)).child(left).child(right))
+        div().flex().justify_center().pt(px(52.)).pb(px(40.)).px(px(24.)).child(div().flex().flex_wrap().justify_center().gap(px(32.)).child(left).child(right))
     }
 
+    /// Seconds since the epoch when a connection was last used; 0 when never.
+    fn last_used(&self, id: &str) -> u64 {
+        let h = self.recent.iter().filter(|e| e.profile_id == id).map(|e| e.at).max().unwrap_or(0);
+        h.max(self.recent_store.used.get(id).copied().unwrap_or(0))
+    }
 
     /// Which result of a tab the grid keys act on.
     fn active_grid(&self, id: u64) -> Option<usize> {
