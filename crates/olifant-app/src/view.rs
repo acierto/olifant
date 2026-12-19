@@ -18,21 +18,16 @@ mod table_views;
 mod palette;
 mod shell;
 
-use crate::form::{FormData, Mode};
+use crate::form::Mode;
 use crate::theme::{self, Palette};
-use crate::tree::{GroupKind, Load, NodeKind, Request, Tree};
-use gpui_kit::component::Disableable;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use crate::tree::{GroupKind, Load, Request, Tree};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use olifant_catalog::QuickOpenHit;
 use olifant_connect::{
-    CloudSqlLogin, ConnectError, ConnectionMode, IpType, Profile, ProfileStore, SslMode, resolve_password,
+    CloudSqlLogin, ConnectError, ConnectionMode, Profile, ProfileStore, resolve_password,
 };
-use olifant_catalog::ObjectKind;
-use olifant_catalog::ddl::DdlTarget;
 use olifant_engine::{ConsoleId, Engine, Event, Handle, RequestId, RunId, SessionId};
 use tabs::{Tab, TabKind};
 use std::sync::Arc;
@@ -266,7 +261,7 @@ impl AppView {
                 }));
                 self.banner = None;
                 if let Screen::Connected(c) = &self.screen {
-                    self.recent_store.versions.insert(c.profile.id.clone(), c.version.clone());
+                    self.recent_store.versions.insert(c.profile.id.clone(), format!("PostgreSQL {}", c.version.split_whitespace().next().unwrap_or_default()));
                     self.recent_store.used.insert(c.profile.id.clone(), olifant_engine::history::now());
                     self.recent_store.save();
                 }
@@ -730,16 +725,14 @@ impl AppView {
             }
             None => return,
         };
-        if let Some(c) = self.connected_mut() {
-            if c.tree.selected != selected_before {
-                if let Some(k) = &c.tree.selected {
+        if let Some(c) = self.connected_mut()
+            && c.tree.selected != selected_before
+                && let Some(k) = &c.tree.selected {
                     let ix = c.tree.rows().iter().position(|r| &r.key == k);
                     if let Some(ix) = ix {
                         self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
                     }
                 }
-            }
-        }
         self.dispatch(reqs);
         cx.notify();
     }
@@ -1080,7 +1073,7 @@ impl AppView {
         for (i, prof) in profiles.into_iter().enumerate() {
             let id = prof.id.clone();
             let tint = p.conn[(prof.color as usize) % 5];
-            let version = self.recent_store.versions.get(&prof.id).cloned();
+            let version = self.recent_store.versions.get(&prof.id).map(|v| v.split(" (").next().unwrap_or(v).to_string());
             let used = match self.last_used(&prof.id) {
                 0 => "Never used".to_string(),
                 at => format!("Used {}", ago(now, at)),

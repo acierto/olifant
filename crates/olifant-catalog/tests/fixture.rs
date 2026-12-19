@@ -45,7 +45,8 @@ async fn server_level_lists() {
         assert!(s.roles.iter().any(|r| r.name == "limited" && r.can_login), "{v}");
         assert!(s.roles.iter().any(|r| r.name == "olifant" && r.superuser), "{v}");
         assert!(s.roles.iter().all(|r| !r.name.starts_with("pg_")), "built-in roles hidden");
-        assert!(s.extensions.iter().any(|e| e.name == "postgres_fdw"), "{v}");
+        let x = c.db_extras(false).await.unwrap();
+        assert!(x.extensions.iter().any(|e| e.name == "postgres_fdw"), "{v}");
     }
 }
 

@@ -27,7 +27,7 @@ fn key_prefers_primary_then_the_smallest_not_null_unique_index() {
     let pk = idx("pk", true, &[(1, "a", true), (2, "b", true)]);
     let u = idx("u", false, &[(3, "c", true)]);
     assert!(matches!(choose_key(&[u.clone(), pk]), KeyChoice::Key { index, .. } if index == "pk"));
-    assert!(matches!(choose_key(&[u.clone()]), KeyChoice::Key { index, .. } if index == "u"));
+    assert!(matches!(choose_key(std::slice::from_ref(&u)), KeyChoice::Key { index, .. } if index == "u"));
     // A nullable unique index does not identify a row (NULLs are distinct).
     assert_eq!(choose_key(&[idx("n", false, &[(3, "c", false)])]), KeyChoice::None);
     let mut partial = u.clone();

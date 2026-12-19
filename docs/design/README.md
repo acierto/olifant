@@ -20,3 +20,15 @@ in light and dark.
 Debug builds are signed with a stable local certificate (`scripts/sign-dev.sh`, certificate kept in its own
 keychain `olifant-dev`) so macOS keeps "Always Allow" for the profile password across rebuilds.
 Run it after every `cargo build` before launching.
+
+## UI redesign status (change `olifant-ui-redesign`)
+
+Source of truth: `docs/design/ui-implementation-spec.md`. Verified in the running app on macOS against the Postgres 18 fixture (screens in light, theme switch and start page in dark); logic covered by unit and docker tests.
+
+Built: tokens and bundled Inter / JetBrains Mono, shared components, shell (title bar, Explorer, tab strip, status bar), start page with row states and Jump back in, Connections dialog, Explorer tree with menus, Rename and Drop (including the database in use), search palette, console (Format, results strip, History, Copy/Export), table tab (Data, Structure, DDL, review panel), plan tab (single finding with Run ANALYZE), server, database and schema overviews.
+
+Deviations: Overview "Details" for functions shows the argument list (the catalog has no return type yet); "Jump back in" reopens consoles with their saved statement, not the unsaved editor text.
+
+Not built, because the spec marks them "not designed yet" (needs a decision): connection failure display, Read-only and Production behaviour, open transaction on close, statement error display, large result paging, Explain on data-changing statements, creating objects, review wording for other statements, other plan findings.
+
+Still to verify by hand in both themes: dark screens other than the shell and start page, keyboard navigation of menus and palette, Test button result text, in-row delete confirm, narrow-window wrap, timestamp fraction dimming.

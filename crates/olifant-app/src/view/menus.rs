@@ -148,11 +148,11 @@ impl AppView {
         let signed_in = c.profile.user.clone();
         let kind = n.kind;
         let mut items: Vec<Item> = vec![];
-        let mut start = |mut it: Item, items: &mut Vec<Item>| {
+        let start = |mut it: Item, items: &mut Vec<Item>| {
             it.group_start = true;
             items.push(it);
         };
-        let mut danger = |label: String, act: Act, items: &mut Vec<Item>, reason: Option<&'static str>| {
+        let danger = |label: String, act: Act, items: &mut Vec<Item>, reason: Option<&'static str>| {
             let mut it = item(&label, act);
             it.danger = true;
             it.disabled = reason;

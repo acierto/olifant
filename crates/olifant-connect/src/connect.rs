@@ -125,8 +125,8 @@ async fn connect_inner(
     let Dialed { stream, tls } = dialer.dial().await?;
 
     let mut cfg = Config::new();
-    cfg.host(&dialer.host())
-        .user(&profile.db_user())
+    cfg.host(dialer.host())
+        .user(profile.db_user())
         .dbname(database.as_deref().unwrap_or(&profile.database))
         .application_name("olifant");
     if let Some(pw) = &password {

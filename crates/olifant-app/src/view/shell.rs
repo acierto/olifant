@@ -2,7 +2,7 @@
 //! (spec: "App shell", "Explorer tree"), plus opening tabs from tree clicks and menus.
 
 use super::menus::{Act, kind_word};
-use super::tabs::{OverviewTab, Tab, TabKind};
+use super::tabs::{OverviewTab, TabKind};
 use super::ui;
 use super::*;
 use crate::tree::{GroupKind, NodeKind};

@@ -177,7 +177,7 @@ impl FormData {
             ConnectionMode::CloudSql(c) => c.login == CloudSqlLogin::Password,
         };
         Ok(Profile {
-            id: self.id.clone().unwrap_or_else(|| uuid_like()),
+            id: self.id.clone().unwrap_or_else(uuid_like),
             name: self.name.trim().to_string(),
             mode,
             user: self.user.trim().to_string(),

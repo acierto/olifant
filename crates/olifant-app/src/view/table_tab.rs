@@ -478,7 +478,7 @@ impl AppView {
         let filter = t.filter.clone();
         let (edited, inserted, deleted) = t.changes.counts();
         let pending = edited + inserted + deleted;
-        let editable = t.editable_model(read_only_profile).map(|_| ()).map_err(|e| e);
+        let editable = t.editable_model(read_only_profile).map(|_| ());
         let no_key = matches!(&t.model, Some(Ok(m)) if m.read_only.as_deref().is_some_and(|r| r.contains("no primary key")));
         let open_error = t.link.open_error.clone();
         let connected = t.link.is_open();

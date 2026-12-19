@@ -186,7 +186,8 @@ impl AppView {
 
     pub(crate) fn render_overview(&mut self, key: &str, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
-        let page = div().size_full().bg(p.panel).child(
+        
+        div().size_full().bg(p.panel).child(
             div()
                 .id("overview-scroll")
                 .size_full()
@@ -200,8 +201,7 @@ impl AppView {
                     Some(b) => b,
                     None => div().text_color(p.t3).child("This item no longer exists."),
                 }),
-        );
-        page
+        )
     }
 
     fn overview_body(&mut self, key: &str, cx: &mut Context<Self>) -> Option<Div> {
@@ -248,7 +248,7 @@ impl AppView {
                 "Connections",
                 &loaded(act.is_some(), format!("{conns} of {maxc}")),
                 &format!("max_connections is {maxc}"),
-                (maxc > 0).then(|| conns as f32 / maxc as f32),
+                (maxc > 0).then_some(conns as f32 / maxc as f32),
             ))
             .child(ui::tile(&p, p.c_fn, "Uptime", &loaded(started > 0, age(now - started)), &if started > 0 { format!("since {}", super::console_tab::format_time(started as u64)) } else { String::new() }, None))
             .child(ui::tile(&p, p.c_type, "Roles", &loaded(!roles.is_empty(), roles.len().to_string()), &format!("{supers} superuser{}", if supers == 1 { "" } else { "s" }), None));

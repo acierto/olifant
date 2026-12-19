@@ -248,63 +248,60 @@ impl AppView {
 
     /// Events specific to console tabs, after the shared state was updated.
     pub(super) fn console_event(&mut self, id: u64, ev: &ConsoleEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match ev {
-            ConsoleEvent::RunFinished { run, .. } => {
-                let Some(c) = self.console_mut(id) else { return };
-                if c.link.grids.is_empty() && c.link.last_error.is_some() {
-                    c.messages_open = true;
-                }
-                let Some(ex) = c.explain.take_if(|e| e.run == *run) else { return };
-                let console = c.link.console;
-                // The plan is the one JSON cell of the explain statement's result.
-                let json = c
-                    .link
-                    .grids
-                    .iter()
-                    .find_map(|g| g.rows.first().and_then(|r| r.first()).and_then(|v| v.display()));
-                let failed = c.link.last_error.is_some();
-                let txn_open = c.link.txn_state() != TxnState::None;
-                // A failed analyze must not leave the fence open.
-                if failed && let Some(console) = console {
-                    match ex.fence {
-                        Fence::Transaction if txn_open => self.handle.rollback(console),
-                        Fence::Savepoint => {
-                            self.handle.run(console, vec!["rollback to savepoint olifant_explain".into()], true);
-                        }
-                        _ => {}
+        if let ConsoleEvent::RunFinished { run, .. } = ev {
+            let Some(c) = self.console_mut(id) else { return };
+            if c.link.grids.is_empty() && c.link.last_error.is_some() {
+                c.messages_open = true;
+            }
+            let Some(ex) = c.explain.take_if(|e| e.run == *run) else { return };
+            let console = c.link.console;
+            // The plan is the one JSON cell of the explain statement's result.
+            let json = c
+                .link
+                .grids
+                .iter()
+                .find_map(|g| g.rows.first().and_then(|r| r.first()).and_then(|v| v.display()));
+            let failed = c.link.last_error.is_some();
+            let txn_open = c.link.txn_state() != TxnState::None;
+            // A failed analyze must not leave the fence open.
+            if failed && let Some(console) = console {
+                match ex.fence {
+                    Fence::Transaction if txn_open => self.handle.rollback(console),
+                    Fence::Savepoint => {
+                        self.handle.run(console, vec!["rollback to savepoint olifant_explain".into()], true);
                     }
+                    _ => {}
                 }
-                if let Some(json) = json.filter(|_| !failed) {
-                    match PlanTab::new(&ex.sql, ex.analyze, &json) {
-                        Ok(mut p) => {
-                            let title = self.console_ref(id).map(|c| c.title.clone()).unwrap_or_default();
-                            let database = match &self.screen {
-                                Screen::Connected(c) => c.tree.current_db().to_string(),
-                                _ => String::new(),
-                            };
-                            p.title = format!("Plan · {title}");
-                            p.console_tab = id;
-                            p.database = database;
-                            match ex.replace.and_then(|pid| self.tab_mut(pid).map(|t| (pid, &mut t.kind))) {
-                                Some((_, TabKind::Plan(old))) => {
-                                    p.view = old.view;
-                                    p.fixed = old.fixed;
-                                    **old = p;
-                                }
-                                _ => {
-                                    self.add_tab(TabKind::Plan(Box::new(p)), cx);
-                                }
+            }
+            if let Some(json) = json.filter(|_| !failed) {
+                match PlanTab::new(&ex.sql, ex.analyze, &json) {
+                    Ok(mut p) => {
+                        let title = self.console_ref(id).map(|c| c.title.clone()).unwrap_or_default();
+                        let database = match &self.screen {
+                            Screen::Connected(c) => c.tree.current_db().to_string(),
+                            _ => String::new(),
+                        };
+                        p.title = format!("Plan · {title}");
+                        p.console_tab = id;
+                        p.database = database;
+                        match ex.replace.and_then(|pid| self.tab_mut(pid).map(|t| (pid, &mut t.kind))) {
+                            Some((_, TabKind::Plan(old))) => {
+                                p.view = old.view;
+                                p.fixed = old.fixed;
+                                **old = p;
+                            }
+                            _ => {
+                                self.add_tab(TabKind::Plan(Box::new(p)), cx);
                             }
                         }
-                        Err(e) => {
-                            if let Some(c) = self.console_mut(id) {
-                                c.link.info(format!("The plan could not be read: {e}"));
-                            }
+                    }
+                    Err(e) => {
+                        if let Some(c) = self.console_mut(id) {
+                            c.link.info(format!("The plan could not be read: {e}"));
                         }
                     }
                 }
             }
-            _ => {}
         }
         let _ = window;
     }
