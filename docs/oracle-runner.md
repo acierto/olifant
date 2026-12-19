@@ -57,3 +57,7 @@ Remaining options (each needs the user's go-ahead):
   do not click an OCI action repeatedly (rate limit). No temporary resources were left behind.
 - Still open: B (user appends `olifant_runner.pub` to the VM's `authorized_keys` from any machine that can still log in) or
   C (skip the Oracle runner), or retry A later when A1 capacity frees up.
+
+## Decision, 2026-12-19: skip the Oracle runner for Olifant
+The user chose to skip it. Releases are built and published from the maintainer's Mac (`scripts/package-macos.sh`, then `gh release create`).
+`scripts/setup-oracle-runner.sh` stays in the repo; to revive it, append `~/.ssh/olifant_runner.pub` to `/home/ubuntu/.ssh/authorized_keys` on the VM and run the script.
