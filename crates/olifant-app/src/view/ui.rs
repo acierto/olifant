@@ -207,7 +207,7 @@ pub fn dialog(p: &Palette, width: f32, body: impl IntoElement) -> Div {
         .overflow_hidden()
         .occlude()
         .child(body);
-    div().absolute().inset_0().bg(p.scrim).flex().justify_center().pt(px(72.)).child(panel)
+    div().absolute().inset_0().bg(p.scrim).flex().items_start().justify_center().pt(px(72.)).child(panel)
 }
 
 /// Shadow style for menus and dialogs.
