@@ -23,6 +23,8 @@ pub struct FormData {
     pub remember_password: bool,
     pub read_only: bool,
     pub production: bool,
+    /// Connection colour index (0 teal, 1 blue, 2 violet, 3 amber, 4 red).
+    pub color: u8,
     // Direct
     pub host: String,
     pub port: String,
@@ -51,6 +53,7 @@ impl Default for FormData {
             remember_password: true,
             read_only: false,
             production: false,
+            color: 0,
             host: "localhost".into(),
             port: "5432".into(),
             ssl_mode: SslMode::default(),
@@ -82,6 +85,7 @@ impl FormData {
             remember_password: p.remember_password,
             read_only: p.read_only,
             production: p.production,
+            color: p.color,
             ..Default::default()
         };
         match &p.mode {
@@ -181,6 +185,7 @@ impl FormData {
             remember_password: self.remember_password && needs_pw,
             read_only: self.read_only,
             production: self.production,
+            color: self.color,
         })
     }
 }

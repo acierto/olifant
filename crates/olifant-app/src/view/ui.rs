@@ -285,3 +285,48 @@ pub fn sql_line(p: &Palette, line: &str) -> Div {
     }
     out
 }
+
+/// Type family colour (spec "Data type colors"): numbers, dates and times, text, everything else.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TypeFamily {
+    Number,
+    Date,
+    Text,
+    Other,
+}
+
+pub fn type_family(data_type: &str) -> TypeFamily {
+    let t = data_type.to_lowercase();
+    let t = t.trim_start_matches('_');
+    let base = t.split(['(', ' ', '[']).next().unwrap_or("");
+    match base {
+        "int" | "int2" | "int4" | "int8" | "integer" | "smallint" | "bigint" | "numeric" | "decimal" | "real" | "float" | "float4"
+        | "float8" | "double" | "serial" | "bigserial" | "smallserial" | "money" | "oid" => TypeFamily::Number,
+        "date" | "time" | "timetz" | "timestamp" | "timestamptz" | "interval" => TypeFamily::Date,
+        "text" | "varchar" | "char" | "character" | "bpchar" | "citext" | "name" => TypeFamily::Text,
+        _ => TypeFamily::Other,
+    }
+}
+
+/// Colour of a type label.
+pub fn type_color(p: &Palette, data_type: &str) -> Rgba {
+    match type_family(data_type) {
+        TypeFamily::Number => p.c_num,
+        TypeFamily::Date => p.c_date,
+        TypeFamily::Text => p.green,
+        TypeFamily::Other => p.purple,
+    }
+}
+
+/// Colour of cell text: text stays in the main colour, other families are tinted.
+pub fn cell_color(p: &Palette, data_type: &str) -> Rgba {
+    match type_family(data_type) {
+        TypeFamily::Text => p.text,
+        _ => type_color(p, data_type),
+    }
+}
+
+/// Blend `over` at `alpha` onto `base` (for the status bar tint and badges).
+pub fn mix(base: Rgba, over: Rgba, alpha: f32) -> Rgba {
+    Rgba { r: base.r * (1. - alpha) + over.r * alpha, g: base.g * (1. - alpha) + over.g * alpha, b: base.b * (1. - alpha) + over.b * alpha, a: 1. }
+}

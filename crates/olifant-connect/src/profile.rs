@@ -136,6 +136,9 @@ pub struct Profile {
     pub read_only: bool,
     #[serde(default)]
     pub production: bool,
+    /// One of five colours (0 teal, 1 blue, 2 violet, 3 amber, 4 red) that tints the window.
+    #[serde(default)]
+    pub color: u8,
 }
 
 fn default_db() -> String {
@@ -153,6 +156,7 @@ impl Profile {
             remember_password: false,
             read_only: false,
             production: false,
+            color: 0,
         }
     }
 
@@ -166,6 +170,7 @@ impl Profile {
             remember_password: false,
             read_only: false,
             production: false,
+            color: 0,
         }
     }
 

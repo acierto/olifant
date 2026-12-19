@@ -2,13 +2,18 @@
 //! and which catalog read a click needs. No UI toolkit here, so it is tested
 //! without a window.
 
-use olifant_catalog::{DatabaseInfo, Object, ObjectKind, SchemaInfo, ServerObjects, TableDetails};
+use olifant_catalog::{DatabaseInfo, DbExtras, Object, ObjectKind, SchemaInfo, ServerObjects, TableDetails};
+use std::collections::HashSet;
 
 /// A catalog read the tree needs the engine to perform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Databases { refresh: bool },
     ServerObjects { refresh: bool },
+    /// Connections, uptime and sessions (server overview).
+    Activity,
+    /// Extensions, largest tables and counts of one database.
+    DbExtras { db: String, refresh: bool },
     Schemas { db: String, refresh: bool },
     Schema { db: String, schema: String, refresh: bool },
     Table { db: String, oid: u32, refresh: bool },
@@ -27,12 +32,6 @@ pub enum GroupKind {
     Functions,
     Procedures,
     Types,
-    Columns,
-    Keys,
-    Indexes,
-    Constraints,
-    Triggers,
-    Policies,
     Partitions,
 }
 
@@ -50,12 +49,6 @@ impl GroupKind {
             GroupKind::Functions => "Functions",
             GroupKind::Procedures => "Procedures",
             GroupKind::Types => "Types",
-            GroupKind::Columns => "Columns",
-            GroupKind::Keys => "Keys",
-            GroupKind::Indexes => "Indexes",
-            GroupKind::Constraints => "Constraints",
-            GroupKind::Triggers => "Triggers",
-            GroupKind::Policies => "Policies",
             GroupKind::Partitions => "Partitions",
         }
     }
@@ -68,7 +61,11 @@ pub enum NodeKind {
     Database,
     Schema,
     Object(ObjectKind),
-    Leaf,
+    Column,
+    Role,
+    Extension,
+    /// An italic hint line such as "empty" or "not connected". Not selectable.
+    Note,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +93,12 @@ pub struct Node {
     pub owner: Option<String>,
     pub size: Option<i64>,
     pub rows: Option<i64>,
+    /// A primary-key column.
+    pub pk: bool,
+    /// The object's own name and argument list (functions), without schema.
+    pub name: Option<String>,
+    pub args: Option<String>,
+    pub comment: Option<String>,
 }
 
 impl Node {
@@ -114,13 +117,17 @@ impl Node {
             owner: None,
             size: None,
             rows: None,
+            pk: false,
+            name: None,
+            args: None,
+            comment: None,
         }
     }
 
-    /// Whether a click can open this node.
+    /// Whether the node has a chevron.
     fn expandable(&self) -> bool {
         match self.kind {
-            NodeKind::Leaf => false,
+            NodeKind::Column | NodeKind::Role | NodeKind::Extension | NodeKind::Note => false,
             NodeKind::Object(k) => k.has_details(),
             _ => true,
         }
@@ -138,6 +145,8 @@ pub struct Row {
     pub expandable: bool,
     pub expanded: bool,
     pub load: Load,
+    /// A primary-key column.
+    pub pk: bool,
 }
 
 pub struct Tree {
@@ -145,6 +154,8 @@ pub struct Tree {
     pub selected: Option<String>,
     pub show_system: bool,
     current_db: String,
+    /// Databases this window holds a connection to (the profile's own, and those the user connected).
+    connected: HashSet<String>,
 }
 
 fn group_for(kind: ObjectKind) -> Option<GroupKind> {
@@ -180,30 +191,57 @@ impl Tree {
         let mut root = Node::new("server", server_label, NodeKind::Server);
         root.expanded = true;
         root.load = Load::Loaded;
-        for g in [GroupKind::Databases, GroupKind::Roles, GroupKind::Extensions] {
+        for g in [GroupKind::Databases, GroupKind::Roles] {
             let mut n = Node::new(format!("server/{}", g.label()), g.label(), NodeKind::Group(g));
             n.expanded = g == GroupKind::Databases;
             root.children.push(n);
         }
-        Tree { root, selected: None, show_system: false, current_db: current_db.to_string() }
+        let connected = HashSet::from([current_db.to_string()]);
+        Tree { root, selected: None, show_system: false, current_db: current_db.to_string(), connected }
     }
 
-    /// On connect: the database list and the schema names of the connected
-    /// database. No schema's objects are read.
+    /// On connect: the database and role lists, the server's live facts, and the schema
+    /// names and extensions of the connected database. No schema's objects are read.
     pub fn initial_requests(&mut self) -> Vec<Request> {
-        let mut out = Vec::new();
-        if let Some(n) = self.find_mut("server/Databases") {
-            n.load = Load::Loading;
-            out.push(Request::Databases { refresh: false });
-        }
-        // Roles and extensions feed the server overview, so load them up front.
-        for key in ["server/Roles", "server/Extensions"] {
+        for key in ["server/Databases", "server/Roles"] {
             if let Some(n) = self.find_mut(key) {
                 n.load = Load::Loading;
             }
         }
-        out.push(Request::ServerObjects { refresh: false });
-        out
+        let db = self.current_db.clone();
+        if let Some(n) = self.find_mut(&Tree::db_key(&db)) {
+            n.load = Load::Loading;
+        }
+        vec![
+            Request::Databases { refresh: false },
+            Request::ServerObjects { refresh: false },
+            Request::Activity,
+            Request::Schemas { db: db.clone(), refresh: false },
+            Request::DbExtras { db, refresh: false },
+        ]
+    }
+
+    pub fn current_db(&self) -> &str {
+        &self.current_db
+    }
+
+    /// Whether the window holds a connection to `db`.
+    pub fn is_connected(&self, db: &str) -> bool {
+        self.connected.contains(db)
+    }
+
+    /// Open a connection to another database of the server (the user chose Connect).
+    pub fn connect_database(&mut self, db: &str) -> Vec<Request> {
+        if !self.connected.insert(db.to_string()) {
+            return vec![];
+        }
+        let key = Tree::db_key(db);
+        if let Some(n) = self.find_mut(&key) {
+            n.detail = Some("connected".into());
+            n.load = Load::Loading;
+            n.expanded = true;
+        }
+        vec![Request::Schemas { db: db.to_string(), refresh: false }, Request::DbExtras { db: db.to_string(), refresh: false }]
     }
 
     // ---- lookup -----------------------------------------------------------
@@ -241,116 +279,179 @@ impl Tree {
     // ---- visible rows -----------------------------------------------------
 
     pub fn rows(&self) -> Vec<Row> {
-        fn walk(n: &Node, depth: usize, out: &mut Vec<Row>) {
-            out.push(Row {
+        fn row(n: &Node, depth: usize, label: String, kind: NodeKind) -> Row {
+            Row {
                 key: n.key.clone(),
                 depth,
-                label: n.label.clone(),
+                label,
                 detail: n.detail.clone(),
-                kind: n.kind,
+                kind,
                 expandable: n.expandable(),
                 expanded: n.expanded,
                 load: n.load.clone(),
-            });
-            if n.expanded {
-                for c in &n.children {
-                    walk(c, depth + 1, out);
+                pk: n.pk,
+            }
+        }
+        fn walk(t: &Tree, n: &Node, depth: usize, out: &mut Vec<Row>) {
+            out.push(row(n, depth, n.label.clone(), n.kind));
+            if !n.expanded {
+                return;
+            }
+            for c in &n.children {
+                walk(t, c, depth + 1, out);
+            }
+            // A line that says why there is nothing to show.
+            let note = match n.kind {
+                NodeKind::Database if !t.connected.contains(n.db.as_deref().unwrap_or("")) => Some("not connected"),
+                NodeKind::Schema | NodeKind::Group(_) | NodeKind::Database | NodeKind::Object(_)
+                    if n.children.is_empty() && n.load == Load::Loaded =>
+                {
+                    Some("empty")
                 }
+                _ => None,
+            };
+            if let Some(text) = note {
+                out.push(Row {
+                    key: format!("{}/note", n.key),
+                    depth: depth + 1,
+                    label: text.into(),
+                    detail: None,
+                    kind: NodeKind::Note,
+                    expandable: false,
+                    expanded: false,
+                    load: Load::Loaded,
+                    pk: false,
+                });
             }
         }
         let mut out = Vec::new();
-        walk(&self.root, 0, &mut out);
+        walk(self, &self.root, 0, &mut out);
         out
     }
 
     // ---- interaction ------------------------------------------------------
 
-    /// The read a node's first expansion needs, if any.
-    fn lazy_request(&self, key: &str, refresh: bool) -> Option<Request> {
-        let n = self.find(key)?;
+    /// The reads a node's first expansion needs.
+    fn lazy_requests(&self, key: &str, refresh: bool) -> Vec<Request> {
+        let Some(n) = self.find(key) else { return vec![] };
         let db = n.db.clone().unwrap_or_else(|| self.current_db.clone());
         match n.kind {
-            NodeKind::Group(GroupKind::Databases) => Some(Request::Databases { refresh }),
-            NodeKind::Group(GroupKind::Roles | GroupKind::Extensions) => Some(Request::ServerObjects { refresh }),
-            NodeKind::Database => Some(Request::Schemas { db, refresh }),
-            NodeKind::Schema => Some(Request::Schema { db, schema: n.schema.clone()?, refresh }),
-            NodeKind::Object(k) if k.has_details() => Some(Request::Table { db, oid: n.oid?, refresh }),
-            _ => None,
+            NodeKind::Group(GroupKind::Databases) => vec![Request::Databases { refresh }],
+            NodeKind::Group(GroupKind::Roles) => vec![Request::ServerObjects { refresh }],
+            NodeKind::Database if self.connected.contains(&db) => {
+                vec![Request::Schemas { db: db.clone(), refresh }, Request::DbExtras { db, refresh }]
+            }
+            NodeKind::Schema => match n.schema.clone() {
+                Some(schema) => vec![Request::Schema { db, schema, refresh }],
+                None => vec![],
+            },
+            NodeKind::Object(k) if k.has_details() => match n.oid {
+                Some(oid) => vec![Request::Table { db, oid, refresh }],
+                None => vec![],
+            },
+            _ => vec![],
         }
     }
 
-    /// Open or close a node. Opening a node that was never loaded asks for it.
+    fn mark_loading(&mut self, key: &str) {
+        if let Some(n) = self.find_mut(key) {
+            n.load = Load::Loading;
+        }
+    }
+
+    /// Open or close a node (chevron). Opening a node that was never loaded asks for it.
     pub fn toggle(&mut self, key: &str) -> Vec<Request> {
         let Some(n) = self.find(key) else { return vec![] };
         if !n.expandable() {
             return vec![];
         }
-        let now_open = !n.expanded;
-        let needs_load = now_open && n.load == Load::Idle;
-        let req = if needs_load { self.lazy_request(key, false) } else { None };
+        if n.expanded {
+            self.find_mut(key).unwrap().expanded = false;
+            return vec![];
+        }
+        self.expand(key)
+    }
+
+    /// Make sure a node is open, loading it when it never was.
+    pub fn expand(&mut self, key: &str) -> Vec<Request> {
+        let Some(n) = self.find(key) else { return vec![] };
+        if !n.expandable() {
+            return vec![];
+        }
+        let reqs = if n.load == Load::Idle { self.lazy_requests(key, false) } else { vec![] };
         let n = self.find_mut(key).unwrap();
-        n.expanded = now_open;
-        if req.is_some() {
+        n.expanded = true;
+        if !reqs.is_empty() {
             n.load = Load::Loading;
         }
-        req.into_iter().collect()
+        reqs
+    }
+
+    pub fn collapse(&mut self, key: &str) {
+        if let Some(n) = self.find_mut(key) {
+            n.expanded = false;
+        }
     }
 
     /// Ask for the selected node's contents without opening it, so its overview can show them.
     pub fn load_selected(&mut self) -> Vec<Request> {
         let Some(key) = self.selected.clone() else { return vec![] };
         let Some(n) = self.find(&key) else { return vec![] };
+        if n.kind == NodeKind::Server {
+            return vec![Request::Activity];
+        }
         // A database overview lists schema sizes, which need each schema's objects.
-        if n.kind == NodeKind::Database && n.load == Load::Loaded {
-            let pending: Vec<String> = n.children.iter().filter(|c| c.kind == NodeKind::Schema && c.load == Load::Idle).map(|c| c.key.clone()).collect();
-            let mut out = vec![];
-            for k in pending {
-                if let Some(r) = self.lazy_request(&k, false) {
-                    if let Some(c) = self.find_mut(&k) {
-                        c.load = Load::Loading;
-                    }
-                    out.push(r);
-                }
+        if n.kind == NodeKind::Database {
+            let connected = self.connected.contains(n.db.as_deref().unwrap_or(""));
+            if !connected {
+                return vec![];
             }
-            return out;
+            if n.load == Load::Loaded {
+                let pending: Vec<String> =
+                    n.children.iter().filter(|c| c.kind == NodeKind::Schema && c.load == Load::Idle).map(|c| c.key.clone()).collect();
+                let mut out = vec![];
+                for k in pending {
+                    let r = self.lazy_requests(&k, false);
+                    if !r.is_empty() {
+                        self.mark_loading(&k);
+                        out.extend(r);
+                    }
+                }
+                return out;
+            }
         }
         if !n.expandable() || n.load != Load::Idle {
             return vec![];
         }
-        let req = self.lazy_request(&key, false);
-        if req.is_some()
-            && let Some(n) = self.find_mut(&key)
-        {
-            n.load = Load::Loading;
+        let reqs = self.lazy_requests(&key, false);
+        if !reqs.is_empty() {
+            self.mark_loading(&key);
         }
-        req.into_iter().collect()
+        reqs
     }
 
     /// Re-read a node from the server, replacing its cached contents.
     pub fn refresh(&mut self, key: &str) -> Vec<Request> {
-        let Some(req) = self.lazy_request(key, true) else { return vec![] };
-        if let Some(n) = self.find_mut(key) {
-            n.load = Load::Loading;
+        let reqs = if key == "server" {
+            let mut v = vec![Request::Databases { refresh: true }, Request::ServerObjects { refresh: true }, Request::Activity];
+            for db in self.connected.clone() {
+                v.push(Request::Schemas { db: db.clone(), refresh: true });
+                v.push(Request::DbExtras { db, refresh: true });
+            }
+            v
+        } else {
+            self.lazy_requests(key, true)
+        };
+        if !reqs.is_empty() {
+            self.mark_loading(key);
         }
-        vec![req]
+        reqs
     }
 
     /// Turn system schemas on or off; asks for the schema names again.
     pub fn set_show_system(&mut self, on: bool) -> Vec<Request> {
         self.show_system = on;
-        let mut dbs = Vec::new();
-        fn collect(n: &Node, out: &mut Vec<String>) {
-            if n.kind == NodeKind::Database && n.load == Load::Loaded {
-                if let Some(d) = &n.db {
-                    out.push(d.clone());
-                }
-            }
-            for c in &n.children {
-                collect(c, out);
-            }
-        }
-        collect(&self.root, &mut dbs);
-        dbs.into_iter().map(|db| Request::Schemas { db, refresh: false }).collect()
+        self.connected.iter().map(|db| Request::Schemas { db: db.clone(), refresh: false }).collect()
     }
 
     /// The server row shows the connection's name; renaming changes only this label.
@@ -369,21 +470,31 @@ impl Tree {
         rows.iter().position(|r| &r.key == k)
     }
 
+    fn selectable(rows: &[Row], i: usize) -> bool {
+        rows[i].kind != NodeKind::Note
+    }
+
     pub fn move_down(&mut self) {
         let rows = self.rows();
-        let next = match self.selected_index(&rows) {
+        let mut next = match self.selected_index(&rows) {
             Some(i) => (i + 1).min(rows.len() - 1),
             None => 0,
         };
+        while next + 1 < rows.len() && !Self::selectable(&rows, next) {
+            next += 1;
+        }
         self.selected = Some(rows[next].key.clone());
     }
 
     pub fn move_up(&mut self) {
         let rows = self.rows();
-        let next = match self.selected_index(&rows) {
+        let mut next = match self.selected_index(&rows) {
             Some(i) => i.saturating_sub(1),
             None => 0,
         };
+        while next > 0 && !Self::selectable(&rows, next) {
+            next -= 1;
+        }
         self.selected = Some(rows[next].key.clone());
     }
 
@@ -395,7 +506,7 @@ impl Tree {
         if row.expandable && !row.expanded {
             return self.toggle(&row.key.clone());
         }
-        if row.expanded && rows.get(i + 1).is_some_and(|n| n.depth > row.depth) {
+        if row.expanded && rows.get(i + 1).is_some_and(|n| n.depth > row.depth && n.kind != NodeKind::Note) {
             self.selected = Some(rows[i + 1].key.clone());
         }
         vec![]
@@ -408,21 +519,11 @@ impl Tree {
         let row = &rows[i];
         if row.expandable && row.expanded {
             let k = row.key.clone();
-            if let Some(n) = self.find_mut(&k) {
-                n.expanded = false;
-            }
+            self.collapse(&k);
             return;
         }
         if let Some(p) = rows[..i].iter().rev().find(|r| r.depth < row.depth) {
             self.selected = Some(p.key.clone());
-        }
-    }
-
-    /// Enter: toggle the selected node.
-    pub fn activate(&mut self) -> Vec<Request> {
-        match self.selected.clone() {
-            Some(k) => self.toggle(&k),
-            None => vec![],
         }
     }
 
@@ -439,7 +540,7 @@ impl Tree {
         match result {
             Err(m) => self.fail(key, m),
             Ok(list) => {
-                let current = self.current_db.clone();
+                let connected = self.connected.clone();
                 let old: Vec<Node> = self.find(key).map(|n| n.children.clone()).unwrap_or_default();
                 let n = self.find_mut(key).unwrap();
                 n.children = list
@@ -447,19 +548,17 @@ impl Tree {
                     .map(|d| {
                         let k = Tree::db_key(&d.name);
                         // Keep what was already loaded under a database across a refresh.
-                        if let Some(prev) = old.iter().find(|o| o.key == k) {
-                            let mut prev = prev.clone();
-                            prev.owner = Some(d.owner.clone());
-                            prev.size = Some(d.size_bytes);
-                            return prev;
-                        }
-                        let mut c = Node::new(k, d.name.clone(), NodeKind::Database);
-                        c.db = Some(d.name.clone());
+                        let mut c = match old.iter().find(|o| o.key == k) {
+                            Some(prev) => prev.clone(),
+                            None => {
+                                let mut c = Node::new(k, d.name.clone(), NodeKind::Database);
+                                c.db = Some(d.name.clone());
+                                c
+                            }
+                        };
                         c.owner = Some(d.owner.clone());
                         c.size = Some(d.size_bytes);
-                        if d.name == current {
-                            c.detail = Some("connected".into());
-                        }
+                        c.detail = connected.contains(&d.name).then(|| "connected".to_string());
                         c
                     })
                     .collect();
@@ -470,46 +569,53 @@ impl Tree {
     }
 
     pub fn set_server_objects(&mut self, result: Result<&ServerObjects, String>) {
-        for (g, key) in [
-            (GroupKind::Roles, "server/Roles"),
-            (GroupKind::Extensions, "server/Extensions"),
-        ] {
-            match &result {
-                Err(m) => self.fail(key, m.clone()),
-                Ok(so) => {
-                    let n = self.find_mut(key).unwrap();
-                    n.children = match g {
-                        GroupKind::Roles => so
-                            .roles
-                            .iter()
-                            .map(|r| {
-                                let mut c = Node::new(format!("{key}/{}", r.name), r.name.clone(), NodeKind::Leaf);
-                                let mut tags = vec![];
-                                if r.superuser {
-                                    tags.push("superuser");
-                                }
-                                if !r.can_login {
-                                    tags.push("no login");
-                                }
-                                c.detail = (!tags.is_empty()).then(|| tags.join(", "));
-                                c
-                            })
-                            .collect(),
-                        _ => so
-                            .extensions
-                            .iter()
-                            .map(|e| {
-                                let mut c = Node::new(format!("{key}/{}", e.name), e.name.clone(), NodeKind::Leaf);
-                                c.detail = Some(e.version.clone());
-                                c
-                            })
-                            .collect(),
-                    };
-                    n.load = Load::Loaded;
-                    n.detail = Some(n.children.len().to_string());
-                }
+        let key = "server/Roles";
+        match result {
+            Err(m) => self.fail(key, m),
+            Ok(so) => {
+                let n = self.find_mut(key).unwrap();
+                n.children = so
+                    .roles
+                    .iter()
+                    .map(|r| {
+                        let mut c = Node::new(format!("{key}/{}", r.name), r.name.clone(), NodeKind::Role);
+                        c.owner = None;
+                        c
+                    })
+                    .collect();
+                n.load = Load::Loaded;
+                n.detail = Some(n.children.len().to_string());
             }
         }
+    }
+
+    /// Extensions of a database: the group sits after the schemas, only when there are any.
+    pub fn set_db_extras(&mut self, db: &str, result: Result<&DbExtras, String>) {
+        let dkey = Tree::db_key(db);
+        let Ok(x) = result else { return };
+        let gkey = format!("{dkey}/grp:Extensions");
+        let Some(n) = self.find_mut(&dkey) else { return };
+        let was_open = n.children.iter().find(|c| c.key == gkey).map(|c| c.expanded).unwrap_or(false);
+        n.children.retain(|c| c.key != gkey);
+        if x.extensions.is_empty() {
+            return;
+        }
+        let mut g = Node::new(gkey.clone(), "Extensions", NodeKind::Group(GroupKind::Extensions));
+        g.db = Some(db.to_string());
+        g.load = Load::Loaded;
+        g.expanded = was_open;
+        g.detail = Some(x.extensions.len().to_string());
+        g.children = x
+            .extensions
+            .iter()
+            .map(|e| {
+                let mut c = Node::new(format!("{dkey}/ext:{}", e.name), e.name.clone(), NodeKind::Extension);
+                c.db = Some(db.to_string());
+                c.detail = Some(e.version.clone());
+                c
+            })
+            .collect();
+        n.children.push(g);
     }
 
     pub fn set_schemas(&mut self, db: &str, result: Result<&[SchemaInfo], String>) {
@@ -519,7 +625,7 @@ impl Tree {
             Ok(list) => {
                 let old: Vec<Node> = self.find(&dkey).map(|n| n.children.clone()).unwrap_or_default();
                 let Some(n) = self.find_mut(&dkey) else { return };
-                n.children = list
+                let mut children: Vec<Node> = list
                     .iter()
                     .map(|s| {
                         let k = Tree::schema_key(db, &s.name);
@@ -536,6 +642,9 @@ impl Tree {
                         c
                     })
                     .collect();
+                // The Extensions group follows the schemas.
+                children.extend(old.into_iter().filter(|o| o.kind == NodeKind::Group(GroupKind::Extensions)));
+                n.children = children;
                 n.load = Load::Loaded;
             }
         }
@@ -561,10 +670,7 @@ impl Tree {
 
         let mut groups: Vec<Node> = Vec::new();
         for g in SCHEMA_GROUP_ORDER {
-            let items: Vec<&Object> = objs
-                .iter()
-                .filter(|o| group_for(o.kind) == Some(g) && o.partition_of.is_none())
-                .collect();
+            let items: Vec<&Object> = objs.iter().filter(|o| group_for(o.kind) == Some(g) && o.partition_of.is_none()).collect();
             if items.is_empty() {
                 continue;
             }
@@ -594,12 +700,13 @@ impl Tree {
         n.db = Some(db.to_string());
         n.schema = Some(o.schema.clone());
         n.oid = Some(o.oid);
+        n.name = Some(o.name.clone());
+        n.args = o.args.clone();
+        n.comment = o.comment.clone();
         n.size = o.size_bytes;
         n.rows = o.rows_estimate;
         if matches!(o.kind, ObjectKind::PartitionedTable) {
             n.detail = Some("partitioned".into());
-        } else if !matches!(o.kind, ObjectKind::Table | ObjectKind::View | ObjectKind::Function | ObjectKind::Procedure | ObjectKind::Sequence) {
-            n.detail = Some(o.kind.label().into());
         }
         let parts: Vec<&Object> = all.iter().filter(|p| p.partition_of.as_ref().is_some_and(|(oid, _)| *oid == o.oid)).collect();
         if !parts.is_empty() {
@@ -625,69 +732,39 @@ impl Tree {
         }
     }
 
+    /// Columns go straight under their table, each with its type; key columns are marked.
     pub fn set_table_details(&mut self, db: &str, oid: u32, result: Result<&TableDetails, String>) {
         let Some(key) = self.key_of_oid(db, oid) else { return };
         let d = match result {
             Err(m) => return self.fail(&key, m),
             Ok(d) => d,
         };
-        let mut groups: Vec<Node> = Vec::new();
-        let mut add = |g: GroupKind, leaves: Vec<(String, Option<String>)>| {
-            if leaves.is_empty() {
-                return;
-            }
-            let gkey = format!("{key}/grp:{}", g.label());
-            let mut gn = Node::new(gkey.clone(), g.label(), NodeKind::Group(g));
-            gn.detail = Some(leaves.len().to_string());
-            gn.load = Load::Loaded;
-            gn.children = leaves
-                .into_iter()
-                .enumerate()
-                .map(|(i, (l, det))| {
-                    let mut c = Node::new(format!("{gkey}/{i}"), l, NodeKind::Leaf);
-                    c.detail = det;
-                    c
-                })
-                .collect();
-            groups.push(gn);
-        };
-        add(
-            GroupKind::Columns,
-            d.columns
-                .iter()
-                .map(|c| {
-                    let mut t = c.data_type.clone();
-                    if c.not_null {
-                        t.push_str(" not null");
-                    }
-                    if c.identity.is_some() {
-                        t.push_str(" identity");
-                    }
-                    (c.name.clone(), Some(t))
-                })
-                .collect(),
-        );
-        add(GroupKind::Keys, d.keys.iter().map(|k| (k.name.clone(), Some(k.definition.clone()))).collect());
-        add(GroupKind::Indexes, d.indexes.iter().map(|i| (i.name.clone(), Some(i.definition.clone()))).collect());
-        add(GroupKind::Constraints, d.constraints.iter().map(|c| (c.name.clone(), Some(c.definition.clone()))).collect());
-        add(GroupKind::Triggers, d.triggers.iter().map(|t| (t.name.clone(), Some(t.definition.clone()))).collect());
-        add(GroupKind::Policies, d.policies.iter().map(|p| (p.name.clone(), p.using.clone())).collect());
-
+        let pk_cols: HashSet<String> = d
+            .keys
+            .iter()
+            .filter(|k| k.kind == olifant_catalog::KeyKind::Primary)
+            .flat_map(|k| key_columns(&k.definition))
+            .collect();
+        let columns: Vec<Node> = d
+            .columns
+            .iter()
+            .map(|c| {
+                let mut n = Node::new(format!("{key}/col:{}", c.name), c.name.clone(), NodeKind::Column);
+                n.db = Some(db.to_string());
+                n.detail = Some(c.data_type.clone());
+                n.pk = pk_cols.contains(&c.name);
+                n
+            })
+            .collect();
         let n = self.find_mut(&key).unwrap();
         // Keep the partitions group that the schema read created.
         let partitions: Vec<Node> = n.children.iter().filter(|c| c.kind == NodeKind::Group(GroupKind::Partitions)).cloned().collect();
-        let old_open: Vec<(String, bool)> = n.children.iter().map(|c| (c.key.clone(), c.expanded)).collect();
-        groups.extend(partitions);
-        for g in &mut groups {
-            if let Some((_, e)) = old_open.iter().find(|(k, _)| *k == g.key) {
-                g.expanded = *e;
-            }
-        }
-        n.children = groups;
+        n.children = columns;
+        n.children.extend(partitions);
         n.load = Load::Loaded;
     }
 
-    fn key_of_oid(&self, db: &str, oid: u32) -> Option<String> {
+    pub fn key_of_oid(&self, db: &str, oid: u32) -> Option<String> {
         fn go(n: &Node, db: &str, oid: u32) -> Option<String> {
             if n.oid == Some(oid) && n.db.as_deref() == Some(db) && matches!(n.kind, NodeKind::Object(_)) {
                 return Some(n.key.clone());
@@ -723,23 +800,66 @@ impl Tree {
         }
     }
 
-    /// Object-level node info for the detail pane.
-    /// For a leaf in a table's index, constraint, key, trigger or policy list:
-    /// the database, the table's oid, the kind of list and the item's name.
-    pub fn leaf_ddl(&self, key: &str) -> Option<(String, u32, GroupKind, String)> {
-        let leaf = self.find(key)?;
-        if leaf.kind != NodeKind::Leaf {
-            return None;
+    /// Loaded columns whose name contains `q` (case-insensitive): table key, table label, column.
+    pub fn search_columns(&self, q: &str, limit: usize) -> Vec<(String, String, String)> {
+        let q = q.to_lowercase();
+        let mut out = vec![];
+        fn go(n: &Node, q: &str, out: &mut Vec<(String, String, String)>, limit: usize) {
+            if out.len() >= limit {
+                return;
+            }
+            for c in &n.children {
+                if c.kind == NodeKind::Column && c.label.to_lowercase().contains(q) {
+                    out.push((n.key.clone(), n.label.clone(), c.label.clone()));
+                }
+                go(c, q, out, limit);
+            }
         }
-        let (gkey, _) = key.rsplit_once('/')?;
-        let group = self.find(gkey)?;
-        let NodeKind::Group(g) = group.kind else { return None };
-        let (tkey, _) = gkey.rsplit_once("/grp:")?;
-        let table = self.find(tkey)?;
-        Some((table.db.clone()?, table.oid?, g, leaf.label.clone()))
+        if !q.is_empty() {
+            go(&self.root, &q, &mut out, limit);
+        }
+        out
+    }
+
+    /// The key of a loaded object by schema and name.
+    pub fn find_object(&self, db: &str, schema: &str, name: &str) -> Option<String> {
+        fn go(n: &Node, db: &str, schema: &str, name: &str) -> Option<String> {
+            if matches!(n.kind, NodeKind::Object(_)) && n.db.as_deref() == Some(db) && n.schema.as_deref() == Some(schema) && n.name.as_deref() == Some(name) {
+                return Some(n.key.clone());
+            }
+            n.children.iter().find_map(|c| go(c, db, schema, name))
+        }
+        go(&self.root, db, schema, name)
     }
 
     pub fn selected_node(&self) -> Option<&Node> {
         self.selected.as_deref().and_then(|k| self.find(k))
     }
+
+    /// The key of the table or view a column row belongs to.
+    pub fn parent_key(&self, key: &str) -> Option<String> {
+        fn go(n: &Node, key: &str) -> Option<String> {
+            if n.children.iter().any(|c| c.key == key) {
+                return Some(n.key.clone());
+            }
+            n.children.iter().find_map(|c| go(c, key))
+        }
+        go(&self.root, key)
+    }
+
+    /// Object count inside a schema, for the Drop dialog and overview.
+    pub fn object_count(&self, schema_key: &str) -> Option<usize> {
+        fn count(n: &Node) -> usize {
+            n.children.iter().map(|g| if matches!(g.kind, NodeKind::Group(GroupKind::Partitions)) { 0 } else { g.children.len() }).sum()
+        }
+        let n = self.find(schema_key)?;
+        (n.load == Load::Loaded).then(|| count(n))
+    }
+}
+
+/// Column names inside the parentheses of a key definition such as `PRIMARY KEY (id, org_id)`.
+fn key_columns(definition: &str) -> Vec<String> {
+    let Some(open) = definition.find('(') else { return vec![] };
+    let Some(close) = definition.rfind(')') else { return vec![] };
+    definition[open + 1..close].split(',').map(|c| c.trim().trim_matches('"').to_string()).filter(|c| !c.is_empty()).collect()
 }

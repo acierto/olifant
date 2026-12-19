@@ -663,7 +663,7 @@ impl AppView {
 }
 
 /// `2026-12-18 14:03` in UTC; the history file stores seconds since the epoch.
-fn format_time(secs: u64) -> String {
+pub(super) fn format_time(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     // Civil-from-days (Howard Hinnant).

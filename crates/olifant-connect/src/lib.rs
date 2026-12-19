@@ -8,6 +8,7 @@ pub mod cloudsql;
 pub mod connect;
 pub mod dialer;
 pub mod error;
+pub mod gcloud;
 pub mod profile;
 pub mod secrets;
 pub mod store;

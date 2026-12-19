@@ -11,6 +11,13 @@ use olifant_engine::console::ConsoleEvent;
 use olifant_engine::edit::Applied;
 use olifant_engine::value::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TableView {
+    Data,
+    Structure,
+    Ddl,
+}
+
 pub(super) struct CellEdit {
     pub row: usize,
     pub col: usize,
@@ -36,6 +43,7 @@ pub(super) struct TableTab {
     pub submit_error: Option<String>,
     pub confirm_submit: bool,
     pub message: Option<String>,
+    pub view: TableView,
 }
 
 impl TableTab {
@@ -100,9 +108,29 @@ impl AppView {
                 submit_error: None,
                 confirm_submit: false,
                 message: None,
+                view: TableView::Data,
             })),
             cx,
         );
+    }
+
+    /// Switch the Data, Structure or DDL view of the tab for a tree item.
+    pub(crate) fn set_table_view(&mut self, key: &str, view: TableView, cx: &mut Context<Self>) {
+        let oid = match &self.screen {
+            Screen::Connected(c) => c.tree.find(key).and_then(|n| n.oid),
+            _ => None,
+        };
+        let Some(oid) = oid else { return };
+        if let Screen::Connected(c) = &mut self.screen {
+            for t in &mut c.tabs {
+                if let TabKind::Table(x) = &mut t.kind
+                    && x.oid == oid
+                {
+                    x.view = view;
+                }
+            }
+        }
+        cx.notify();
     }
 
     fn table_mut(&mut self, id: u64) -> Option<&mut TableTab> {

@@ -7,9 +7,18 @@ use super::link::Link;
 use super::plan_tab::PlanTab;
 use super::table_tab::TableTab;
 use super::*;
+use crate::tree::NodeKind;
+use olifant_catalog::ddl::DdlTarget;
+use olifant_catalog::ObjectKind;
 use olifant_engine::console::ConsoleEvent;
 
+pub(super) struct OverviewTab {
+    pub key: String,
+    pub title: String,
+}
+
 pub(super) enum TabKind {
+    Overview(OverviewTab),
     Console(ConsoleTab),
     Table(Box<TableTab>),
     Ddl(DdlTab),
@@ -24,9 +33,10 @@ pub(super) struct Tab {
 impl Tab {
     pub fn title(&self) -> String {
         match &self.kind {
+            TabKind::Overview(o) => o.title.clone(),
             TabKind::Console(c) => c.title.clone(),
             TabKind::Table(t) => format!("{}.{}", t.schema, t.table),
-            TabKind::Ddl(d) => format!("DDL · {}", d.title),
+            TabKind::Ddl(d) => d.title.clone(),
             TabKind::Plan(p) => p.title.clone(),
         }
     }
@@ -51,6 +61,7 @@ impl Tab {
     pub fn has_unsaved(&self) -> bool {
         match &self.kind {
             TabKind::Table(t) => !t.changes.is_empty(),
+            TabKind::Console(c) => c.link.txn_state() != olifant_engine::TxnState::None,
             _ => false,
         }
     }
@@ -127,6 +138,11 @@ impl AppView {
     pub(super) fn activate_tab(&mut self, id: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
         if let Screen::Connected(c) = &mut self.screen {
             c.active_tab = id;
+        }
+        if let (Some(id), Screen::Connected(c)) = (id, &self.screen)
+            && let Some(ix) = c.tabs.iter().position(|t| t.id == id)
+        {
+            self.tab_scroll.scroll_to_item(ix);
         }
         // Give the tab's main control the keyboard.
         match id.and_then(|i| self.tab(i)).map(|t| &t.kind) {
@@ -230,59 +246,62 @@ impl AppView {
 
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
-        let active = match &self.screen {
-            Screen::Connected(c) => c.active_tab,
-            _ => None,
+        let (active, tree) = match &self.screen {
+            Screen::Connected(c) => (c.active_tab, Some(&c.tree)),
+            _ => (None, None),
         };
-        let mut bar = div().flex().items_center().h(px(35.)).flex_none().border_b_1().border_color(p.line).bg(p.panel);
-        // The design draws each tab with a right border and a 2px coloured line on top when active.
-        let tab_shell = |on: bool, color: Rgba| {
-            div()
-                .relative()
-                .h_full()
-                .flex()
-                .items_center()
-                .border_r_1()
-                .border_color(p.line)
-                .cursor_pointer()
-                .text_color(if on { p.text } else { p.t2 })
-                .when(on, |d| d.bg(p.bg).child(div().absolute().top_0().left_0().right_0().h(px(2.)).bg(color)))
-        };
-        bar = bar.child(
-            tab_shell(active.is_none(), p.accent)
-                .id("tab-overview")
-                .px(px(13.))
-                .child("Overview")
-                .on_click(cx.listener(|this, _, window, cx| this.activate_tab(None, window, cx))),
-        );
+        let mut strip = div().id("tab-strip").flex().flex_1().min_w_0().h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
         for t in self.tabs() {
             let id = t.id;
             let on = active == Some(id);
             let running = t.link().is_some_and(|l| l.running.is_some());
-            let txn = t.link().is_some_and(|l| l.txn_state() != olifant_engine::TxnState::None);
             let (icon, color) = match &t.kind {
+                TabKind::Overview(o) => match tree.and_then(|tr| tr.find(&o.key)).map(|n| n.kind) {
+                    Some(NodeKind::Server) => ("server", self.conn_color()),
+                    Some(NodeKind::Database) => ("db", p.c_db),
+                    _ => ("schema", p.c_schema),
+                },
                 TabKind::Console(_) => ("term", p.c_fn),
-                TabKind::Table(_) => ("table", p.c_table),
-                TabKind::Ddl(_) => ("schema", p.c_schema),
+                TabKind::Table(x) => match x.kind {
+                    ObjectKind::View | ObjectKind::MaterializedView => ("view", p.c_table),
+                    _ => ("table", p.c_table),
+                },
+                TabKind::Ddl(d) => match &d.target {
+                    DdlTarget::Object { kind, .. } => match kind {
+                        ObjectKind::Sequence => ("seq", p.c_seq),
+                        ObjectKind::Function | ObjectKind::Procedure => ("fn", p.c_fn),
+                        _ => ("type", p.c_type),
+                    },
+                    _ => ("schema", p.c_schema),
+                },
                 TabKind::Plan(_) => ("plan", p.c_view),
             };
-            bar = bar.child(
-                tab_shell(on, color)
+            strip = strip.child(
+                div()
                     .id(("tab", id as usize))
+                    .relative()
+                    .flex_none()
+                    .h_full()
+                    .flex()
+                    .items_center()
                     .gap(px(7.))
-                    .pl(px(13.))
+                    .pl(px(12.))
                     .pr(px(4.))
                     .max_w(px(260.))
+                    .border_r_1()
+                    .border_color(p.line)
+                    .cursor_pointer()
+                    .text_color(if on { p.text } else { p.t2 })
+                    .when(on, |d| d.bg(p.bg).child(div().absolute().top_0().left_0().right_0().h(px(2.)).bg(color)))
                     .child(crate::assets::icon(icon, 14.).text_color(color))
                     .child(div().overflow_hidden().whitespace_nowrap().child(t.title()))
-                    .when(t.has_unsaved(), |d| d.child(div().size(px(7.)).rounded_full().bg(p.amber)))
-                    .when(txn, |d| d.child(div().text_color(p.amber).text_xs().font_weight(FontWeight::BOLD).child("TX")))
+                    .when(t.has_unsaved(), |d| d.child(div().size(px(7.)).flex_none().rounded_full().bg(p.amber)))
                     .when(running, |d| d.child(crate::assets::icon("play", 10.).text_color(p.green)))
                     .child(
                         div()
                             .id(("tab-x", id as usize))
                             .size(px(20.))
-                            .mr(px(6.))
+                            .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
@@ -297,20 +316,16 @@ impl AppView {
                     .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(Some(id), window, cx))),
             );
         }
-        bar.child(
-            div()
-                .id("tab-new")
-                .size(px(28.))
-                .ml(px(4.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|d| d.bg(p.raised))
-                .child(crate::assets::icon("plus", 14.).text_color(p.t2))
-                .on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))),
-        )
+        div()
+            .flex()
+            .items_center()
+            .h(px(34.))
+            .flex_none()
+            .border_b_1()
+            .border_color(p.line)
+            .bg(p.panel)
+            .child(strip)
+            .child(ui::icon_button(&p, "tab-new", "plus", None).mx(px(4.)).on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))))
     }
 
     /// The body of the active tab.
@@ -320,6 +335,7 @@ impl AppView {
             _ => return None,
         };
         let kind = match &self.tab(id)?.kind {
+            TabKind::Overview(_) => 4,
             TabKind::Console(_) => 0,
             TabKind::Table(_) => 1,
             TabKind::Ddl(_) => 2,
@@ -329,6 +345,13 @@ impl AppView {
             0 => self.render_console_tab(id, window, cx).into_any_element(),
             1 => self.render_table_tab(id, window, cx).into_any_element(),
             2 => self.render_ddl_tab(id, cx).into_any_element(),
+            4 => {
+                let key = match &self.tab(id)?.kind {
+                    TabKind::Overview(o) => o.key.clone(),
+                    _ => String::new(),
+                };
+                self.render_overview(&key, cx).into_any_element()
+            }
             _ => self.render_plan_tab(id, cx).into_any_element(),
         })
     }

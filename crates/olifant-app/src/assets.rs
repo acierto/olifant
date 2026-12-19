@@ -33,6 +33,11 @@ const ICONS: &[(&str, &str)] = &[
     ("icons/olifant-view.svg", include_str!("../assets/icons/view.svg")),
     ("icons/olifant-wand.svg", include_str!("../assets/icons/wand.svg")),
     ("icons/olifant-warn.svg", include_str!("../assets/icons/warn.svg")),
+    ("icons/olifant-server.svg", include_str!("../assets/icons/server.svg")),
+    ("icons/olifant-role.svg", include_str!("../assets/icons/role.svg")),
+    ("icons/olifant-ext.svg", include_str!("../assets/icons/ext.svg")),
+    ("icons/olifant-more.svg", include_str!("../assets/icons/more.svg")),
+    ("icons/olifant-export.svg", include_str!("../assets/icons/export.svg")),
     ("icons/olifant-x.svg", include_str!("../assets/icons/x.svg")),
 ];
 
