@@ -2,7 +2,7 @@ use olifant_app::tree::*;
 use olifant_catalog::*;
 
 fn db(n: &str) -> DatabaseInfo {
-    DatabaseInfo { name: n.into(), owner: "owner".into(), size_bytes: 0 }
+    DatabaseInfo { name: n.into(), owner: "owner".into(), size_bytes: 0, encoding: "UTF8".into(), connections: 0 }
 }
 fn schema(n: &str, system: bool) -> SchemaInfo {
     SchemaInfo { name: n.into(), owner: "o".into(), system }
@@ -18,10 +18,9 @@ fn labels(t: &Tree) -> Vec<String> {
 fn loaded() -> Tree {
     let mut t = Tree::new("fixture", "app");
     let reqs = t.initial_requests();
-    assert_eq!(reqs, vec![Request::Databases { refresh: false }, Request::ServerObjects { refresh: false }]);
+    assert_eq!(reqs, vec![Request::Databases { refresh: false }, Request::ServerObjects { refresh: false }, Request::Activity, Request::Schemas { db: "app".into(), refresh: false }, Request::DbExtras { db: "app".into(), refresh: false }]);
     t.set_databases(Ok(&[db("app"), db("other")]));
-    let reqs = t.toggle(&Tree::db_key("app"));
-    assert_eq!(reqs, vec![Request::Schemas { db: "app".into(), refresh: false }]);
+    t.toggle(&Tree::db_key("app"));
     t.set_schemas("app", Ok(&[schema("public", false), schema("sales", false)]));
     t
 }
@@ -29,8 +28,8 @@ fn loaded() -> Tree {
 #[test]
 fn connecting_asks_for_databases_and_server_objects() {
     let mut t = Tree::new("fixture", "app");
-    assert_eq!(t.initial_requests(), vec![Request::Databases { refresh: false }, Request::ServerObjects { refresh: false }]);
-    assert_eq!(labels(&t), ["fixture", "  Databases", "  Roles", "  Extensions"]);
+    assert_eq!(t.initial_requests(), vec![Request::Databases { refresh: false }, Request::ServerObjects { refresh: false }, Request::Activity, Request::Schemas { db: "app".into(), refresh: false }, Request::DbExtras { db: "app".into(), refresh: false }]);
+    assert_eq!(labels(&t), ["fixture", "  Databases", "  Roles"]);
 }
 
 #[test]
@@ -38,7 +37,7 @@ fn schema_names_appear_without_objects() {
     let t = loaded();
     assert_eq!(
         labels(&t),
-        ["fixture", "  Databases", "    app", "      public", "      sales", "    other", "  Roles", "  Extensions"]
+        ["fixture", "  Databases", "    app", "      public", "      sales", "    other", "  Roles"]
     );
 }
 
@@ -96,7 +95,7 @@ fn partitions_are_nested_under_their_parent_not_listed_flat() {
 }
 
 #[test]
-fn table_details_fill_columns_keys_and_indexes() {
+fn table_columns_sit_under_the_table_with_types_and_key_marks() {
     let mut t = loaded();
     let skey = Tree::schema_key("app", "sales");
     t.toggle(&skey);
@@ -105,18 +104,44 @@ fn table_details_fill_columns_keys_and_indexes() {
     t.toggle(&format!("{skey}/grp:Tables"));
     let reqs = t.toggle(&okey);
     assert_eq!(reqs, vec![Request::Table { db: "app".into(), oid: 1, refresh: false }]);
+    let col = |name: &str, ty: &str| Column { position: 1, name: name.into(), data_type: ty.into(), not_null: true, default: None, identity: None, generated: None, comment: None };
     let details = TableDetails {
-        columns: vec![Column { position: 1, name: "id".into(), data_type: "bigint".into(), not_null: true, default: None, identity: Some('a'), generated: None, comment: None }],
+        columns: vec![col("id", "bigint"), col("note", "text")],
         keys: vec![Key { name: "orders_pkey".into(), kind: KeyKind::Primary, definition: "PRIMARY KEY (id)".into() }],
-        indexes: vec![Index { name: "orders_pkey".into(), definition: "CREATE UNIQUE INDEX".into(), unique: true, primary: true }],
         ..Default::default()
     };
     t.set_table_details("app", 1, Ok(&details));
     let n = t.find(&okey).unwrap();
-    let groups: Vec<_> = n.children.iter().map(|c| c.label.as_str()).collect();
-    assert_eq!(groups, ["Columns", "Keys", "Indexes"]);
-    assert_eq!(n.children[0].children[0].label, "id");
-    assert_eq!(n.children[0].children[0].detail.as_deref(), Some("bigint not null identity"));
+    let cols: Vec<_> = n.children.iter().map(|c| (c.label.as_str(), c.detail.as_deref().unwrap(), c.pk)).collect();
+    assert_eq!(cols, [("id", "bigint", true), ("note", "text", false)]);
+    assert_eq!(t.parent_key(&n.children[0].key).as_deref(), Some(okey.as_str()));
+}
+
+#[test]
+fn extensions_sit_under_each_database_and_only_when_there_are_some() {
+    let mut t = loaded();
+    let ext = |n: &str| ExtensionInfo { name: n.into(), version: "1.0".into(), schema: "public".into(), description: String::new() };
+    t.set_db_extras("app", Ok(&DbExtras { extensions: vec![ext("plpgsql"), ext("pgcrypto")], ..Default::default() }));
+    let g = t.find(&format!("{}/grp:Extensions", Tree::db_key("app"))).unwrap();
+    assert_eq!(g.detail.as_deref(), Some("2"));
+    assert_eq!(g.children[0].detail.as_deref(), Some("1.0"));
+    t.set_db_extras("app", Ok(&DbExtras::default()));
+    assert!(t.find(&format!("{}/grp:Extensions", Tree::db_key("app"))).is_none());
+}
+
+#[test]
+fn empty_and_unconnected_items_say_so() {
+    let mut t = loaded();
+    t.toggle(&Tree::db_key("other"));
+    assert!(labels(&t).iter().any(|l| l.trim() == "not connected"));
+    let skey = Tree::schema_key("app", "public");
+    t.toggle(&skey);
+    t.set_schema_objects("app", "public", Ok(&[]));
+    assert!(labels(&t).iter().any(|l| l.trim() == "empty"));
+    // Connecting to the other database asks for its schemas and extensions.
+    let reqs = t.connect_database("other");
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(t.find(&Tree::db_key("other")).unwrap().detail.as_deref(), Some("connected"));
 }
 
 #[test]
@@ -137,12 +162,12 @@ fn a_failed_read_marks_only_that_node() {
 fn a_database_that_fails_to_open_shows_the_error_on_its_node() {
     let mut t = loaded();
     let k = Tree::db_key("other");
-    assert_eq!(t.toggle(&k), vec![Request::Schemas { db: "other".into(), refresh: false }]);
+    assert_eq!(t.connect_database("other").len(), 2);
     t.set_schemas("other", Err("permission denied for database other".into()));
     assert!(matches!(&t.find(&k).unwrap().load, Load::Failed(m) if m.contains("permission denied")));
     assert_eq!(t.find(&Tree::db_key("app")).unwrap().load, Load::Loaded);
     // Refresh retries.
-    assert_eq!(t.refresh(&k), vec![Request::Schemas { db: "other".into(), refresh: true }]);
+    assert_eq!(t.refresh(&k), vec![Request::Schemas { db: "other".into(), refresh: true }, Request::DbExtras { db: "other".into(), refresh: true }]);
 }
 
 #[test]
@@ -160,18 +185,17 @@ fn refresh_keeps_open_state_and_picks_up_new_objects() {
 }
 
 #[test]
-fn roles_and_extensions_load_on_first_open() {
+fn roles_load_with_the_server_objects() {
     let mut t = Tree::new("fixture", "app");
-    let reqs = t.toggle("server/Roles");
-    assert_eq!(reqs, vec![Request::ServerObjects { refresh: false }]);
+    t.initial_requests();
     t.set_server_objects(Ok(&ServerObjects {
-        roles: vec![RoleInfo { name: "app".into(), can_login: true, superuser: true }, RoleInfo { name: "ro".into(), can_login: false, superuser: false }],
-        extensions: vec![ExtensionInfo { name: "plpgsql".into(), version: "1.0".into() }],
+        roles: vec![
+            RoleInfo { name: "app".into(), can_login: true, superuser: true, create_db: true, member_of: vec![] },
+            RoleInfo { name: "ro".into(), can_login: false, superuser: false, create_db: false, member_of: vec![] },
+        ],
     }));
     assert_eq!(t.find("server/Roles").unwrap().children.len(), 2);
-    assert_eq!(t.find("server/Roles/app").unwrap().detail.as_deref(), Some("superuser"));
-    assert_eq!(t.find("server/Roles/ro").unwrap().detail.as_deref(), Some("no login"));
-    assert!(t.toggle("server/Extensions").is_empty(), "already loaded together with roles");
+    assert_eq!(t.find("server/Roles").unwrap().detail.as_deref(), Some("2"));
 }
 
 #[test]
@@ -209,7 +233,7 @@ fn keyboard_navigation_walks_the_tree() {
     t.move_up();
     assert_eq!(t.selected.as_deref(), Some("server/Databases"));
     let before = t.find("server/Databases").unwrap().expanded;
-    t.activate();
+    t.toggle("server/Databases");
     assert_ne!(t.find("server/Databases").unwrap().expanded, before);
 }
 
@@ -221,7 +245,7 @@ fn moving_past_the_ends_stays_put() {
     for _ in 0..20 {
         t.move_down();
     }
-    assert_eq!(t.selected.as_deref(), Some("server/Extensions"));
+    assert_eq!(t.selected.as_deref(), Some("server/Roles"));
 }
 
 #[test]
