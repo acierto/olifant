@@ -172,12 +172,12 @@ impl AppView {
             _ => vec![None; headers.len()],
         };
 
-        let mut header = div().flex().h(px(ROW_H)).w(px(total_w)).flex_none().bg(p.panel).border_b_1().border_color(p.line);
+        let mut header = div().flex().h(px(ROW_H)).min_w(px(total_w)).w_full().flex_none().bg(p.panel).border_b_1().border_color(p.line);
         header = header.child(div().w(px(50.)).flex_none().border_r_1().border_color(p.line2));
         for (i, ((name, ty), w)) in headers.into_iter().zip(widths.iter().copied()).enumerate() {
             let mark = match sort_marks[i] {
-                Some(true) => " ▲",
-                Some(false) => " ▼",
+                Some(true) => "↑",
+                Some(false) => "↓",
                 None => "",
             };
             header = header.child(
@@ -192,8 +192,9 @@ impl AppView {
                     .overflow_hidden()
                     .border_r_1()
                     .border_color(p.line2)
+                    .when(type_tone(&ty) == 1, |d| d.justify_end())
                     .when(sortable, |d| d.cursor_pointer().hover(|d| d.bg(p.line2)))
-                    .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(format!("{name}{mark}")))
+                    .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(name))
                     .child(
                         div()
                             .text_size(px(11.))
@@ -207,11 +208,14 @@ impl AppView {
                             .whitespace_nowrap()
                             .child(ty),
                     )
+                    .when(!mark.is_empty(), |d| d.child(div().text_color(p.amber).font_weight(FontWeight::SEMIBOLD).child(mark)))
                     .when(sortable, |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| this.sort_by(tab, i, window, cx)))
                     }),
             );
         }
+
+        header = header.child(div().flex_1().min_w_0());
 
         let list = uniform_list(
             ("grid", tab as usize * 64 + gix),
@@ -225,13 +229,13 @@ impl AppView {
                     .map(|row| {
                         let ix = row.ix;
                         let bg = if row.deleted {
-                            p.amber_bg
+                            p.bg
                         } else if row.inserted {
                             p.green_bg
                         } else {
                             p.bg
                         };
-                        let mut r = div().h(px(ROW_H)).w(px(total_w)).flex().flex_none().bg(bg).border_b_1().border_color(p.line2).font_family(crate::theme::MONO).text_size(px(12.)).child(
+                        let mut r = div().id(("row", ix)).h(px(ROW_H)).min_w(px(total_w)).w_full().flex().flex_none().bg(bg).hover(|d| if row.deleted || row.inserted { d } else { d.bg(p.panel) }).border_b_1().border_color(p.line2).font_family(crate::theme::MONO).text_size(px(12.)).child(
                             div()
                                 .w(px(50.))
                                 .flex_none()
@@ -265,12 +269,16 @@ impl AppView {
                                     _ => p.text,
                                 })
                                 .when(cell.edited && !row.deleted, |d| d.bg(p.amber_bg))
-                                .when(cell.selected, |d| d.bg(p.sel).border_1().border_color(p.accent))
-                                .when(row.deleted, |d| d.text_color(p.red).line_through());
+                                .when(cell.selected, |d| d.border_2().border_color(p.accent))
+                                .when(row.deleted, |d| d.text_color(p.t3).line_through());
                             c = match &cell.editor {
                                 Some(input) => c.child(div().w_full().child(Input::new(input))),
                                 None if cell.null => c.child(div().text_color(p.t3).italic().child("NULL")),
-                                None if cell.default => c.child(div().text_color(p.t3).italic().child("DEFAULT")),
+                                None if cell.default => c.child(div().text_color(p.t3).italic().child("default")),
+                                None if cell.tone == 2 => {
+                                    let (main, tail) = dim_split(&cell.text);
+                                    c.child(div().flex().child(main).child(div().text_color(p.t3).child(tail)))
+                                }
                                 None => c.child(cell.text.clone()),
                             };
                             c = c.on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -278,7 +286,7 @@ impl AppView {
                             }));
                             r = r.child(c);
                         }
-                        r
+                        r.child(div().flex_1().min_w_0())
                     })
                     .collect::<Vec<_>>()
             }),
@@ -293,20 +301,27 @@ impl AppView {
             .size_full()
             .overflow_x_scroll()
             .track_focus(&focus)
-            .child(div().h_full().w(px(total_w)).flex().flex_col().child(header).child(list))
+            .child(div().h_full().min_w(px(total_w)).w_full().flex().flex_col().child(header).child(list))
             .into_any_element()
     }
 
     pub(super) fn grid_click(&mut self, tab: u64, gix: usize, row: usize, col: usize, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // A click inside the cell being edited belongs to its input.
+        if let Some(TabKind::Table(t)) = self.tab(tab).map(|t| &t.kind)
+            && t.edit.as_ref().is_some_and(|e| e.row == row && e.col == col)
+        {
+            return;
+        }
         // Finish an open cell edit before moving on.
         if self.has_open_edit(tab) {
             self.commit_cell_edit(tab, window, cx);
         }
+        let was_selected = self.grid_ref(tab, gix).is_some_and(|g| g.selected == Some((row, col)));
         if let Some(g) = self.grid_mut(tab, gix) {
             g.selected = Some((row, col));
         }
         window.focus(&self.grid_focus, cx);
-        if clicks >= 2 {
+        if clicks >= 2 || was_selected {
             self.begin_cell_edit(tab, gix, row, col, window, cx);
         }
         cx.notify();
@@ -429,7 +444,7 @@ impl AppView {
                         .text_xs()
                         .text_color(p.t3)
                         .child(div().flex_1().child(format!("row {} · {} ({})", r + 1, col.name, col.type_name)))
-                        .child(Button::new("copy-cell").label("Copy").on_click(cx.listener(move |_, _, _, cx| {
+                        .child(self.gbtn("copy-cell", None, "Copy", GBtn::Outline, false).on_click(cx.listener(move |_, _, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                         }))),
                 )
@@ -446,6 +461,15 @@ impl AppView {
                         .child(text),
                 ),
         )
+    }
+}
+
+/// A timestamp split into the part shown normally and the fraction and zone shown dimmed.
+pub fn dim_split(s: &str) -> (String, String) {
+    let cut = s.find('.').or_else(|| s.rfind(['+', 'Z']).filter(|&i| i > 10));
+    match cut {
+        Some(i) if s.len() > 10 => (s[..i].to_string(), s[i..].to_string()),
+        _ => (s.to_string(), String::new()),
     }
 }
 

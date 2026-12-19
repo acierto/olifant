@@ -221,14 +221,7 @@ pub fn sql_lines(p: &Palette, sql: &str) -> Vec<Div> {
     sql.lines().map(|l| sql_line(p, l)).collect()
 }
 
-const KEYWORDS: &[&str] = &[
-    "select", "from", "where", "and", "or", "not", "insert", "into", "values", "update", "set", "delete", "create", "table", "alter",
-    "drop", "rename", "to", "column", "schema", "database", "view", "materialized", "foreign", "function", "procedure", "sequence",
-    "type", "domain", "role", "extension", "cascade", "with", "force", "returning", "default", "null", "is", "distinct", "join",
-    "left", "right", "inner", "outer", "on", "group", "by", "order", "limit", "offset", "having", "as", "in", "like", "ilike",
-    "case", "when", "then", "else", "end", "union", "all", "explain", "analyze", "begin", "commit", "rollback", "primary", "key",
-    "references", "unique", "check", "index", "using", "if", "exists", "desc", "asc", "search_path",
-];
+const KEYWORDS: &[&str] = crate::structure::SQL_KEYWORDS;
 
 pub fn sql_line(p: &Palette, line: &str) -> Div {
     let mut out = div().flex().flex_none().whitespace_nowrap().font_family(crate::theme::MONO).text_size(px(12.5)).min_h(px(22.)).items_center();

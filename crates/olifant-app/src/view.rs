@@ -646,7 +646,7 @@ impl AppView {
                 return;
             }
             if cmd && key == "e" {
-                self.explain_console(id, false, window, cx);
+                self.explain_console(id, m.shift, window, cx);
                 return;
             }
             if self.grid_focus.is_focused(window)
@@ -751,6 +751,11 @@ impl AppView {
     /// A toolbar button in the design's style: `primary` is the filled accent button,
     /// `outline` has a border, otherwise it is a ghost button.
     pub(crate) fn gbtn(&self, id: impl Into<ElementId>, icon: Option<&str>, label: &str, style: GBtn, disabled: bool) -> Stateful<Div> {
+        self.gbtn_c(id, icon, None, label, style, disabled)
+    }
+
+    /// A button whose icon has its own colour (Explain in the view colour, Format in the type colour).
+    pub(crate) fn gbtn_c(&self, id: impl Into<ElementId>, icon: Option<&str>, icon_color: Option<Rgba>, label: &str, style: GBtn, disabled: bool) -> Stateful<Div> {
         let p = self.pal;
         let fg = match style {
             GBtn::Primary => p.accent_fg,
@@ -775,7 +780,7 @@ impl AppView {
                     _ => d.bg(p.raised).text_color(p.text),
                 })
             })
-            .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(if style == GBtn::Primary { p.accent_fg } else { p.t2 })))
+            .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(if style == GBtn::Primary { p.accent_fg } else { icon_color.unwrap_or(p.t2) })))
             .child(label.to_string())
     }
 

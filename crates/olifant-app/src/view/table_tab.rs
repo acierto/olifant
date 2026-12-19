@@ -492,6 +492,7 @@ impl AppView {
         let has_grid = !t.link.grids.is_empty();
         let count_label = t.link.grids.first().map(|g| g.count_label());
         let incomplete = t.link.grids.first().is_some_and(|g| !g.complete && g.closed.is_none());
+        let empty_rows = t.link.grids.first().is_some_and(|g| g.rows.is_empty()) && t.changes.insert_count() == 0;
         let (result, console) = (t.link.grids.first().map(|g| g.result), t.link.console);
         let errors_out = t.link.output.iter().rev().find(|o| o.kind == super::link::OutKind::Error).map(|o| o.text.clone());
         let preview_lines: Vec<String> = if preview_open {
@@ -585,9 +586,9 @@ impl AppView {
                     .border_b_1()
                     .border_color(p.line)
                     .text_color(p.t2)
-                    .child(div().flex_1().child(format!("This {kind_label} is shown read-only. {reason}")))
+                    .child(div().flex_1().child(read_only_text(kind_label, reason, no_key)))
                     .when(no_key && !read_only_profile, |d| {
-                        d.child(Button::new(("matchall", id as usize)).label("Edit anyway, matching whole rows").on_click(cx.listener(
+                        d.child(self.gbtn(("matchall", id as usize), None, "Edit anyway, matching whole rows", GBtn::Outline, false).on_click(cx.listener(
                             move |this, _, _, cx| this.allow_match_all(id, cx),
                         )))
                     }),
@@ -621,8 +622,8 @@ impl AppView {
                         "Save {edited} changed, {inserted} new and {deleted} deleted row{} on the production connection \"{name}\"?",
                         if pending == 1 { "" } else { "s" }
                     )))
-                    .child(Button::new(("conf-ok", id as usize)).primary().label("Save").on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, true, cx))))
-                    .child(Button::new(("conf-no", id as usize)).label("Cancel").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.gbtn(("conf-ok", id as usize), None, "Save", GBtn::Primary, false).on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, true, cx))))
+                    .child(self.gbtn(("conf-no", id as usize), None, "Cancel", GBtn::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(t) = this.table_mut(id) {
                             t.confirm_submit = false;
                         }
@@ -672,6 +673,22 @@ impl AppView {
             div().p_6().text_color(p.red).child(format!("Could not open this table: {err}")).into_any_element()
         } else if !connected {
             div().p_6().text_color(p.t3).child("Connecting…").into_any_element()
+        } else if has_grid && empty_rows && !running {
+            let (title, sub) = if filter_active {
+                ("No rows match this filter", "Clear the filter to see all rows.")
+            } else {
+                ("No rows yet", "Use the plus button to add the first row.")
+            };
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(15.)).child(title))
+                .child(div().text_color(p.t3).child(sub))
+                .into_any_element()
         } else if has_grid {
             let viewer = self.render_value_viewer(id, 0, cx);
             div()
@@ -712,7 +729,7 @@ impl AppView {
                         })),
                 )
             })
-            .child(div().flex_1().child(format!("{}.{} · {} · double-click or Enter edits a cell; Delete marks a row", t_schema(self, id), t_name(self, id), kind_label)))
+            .child(div().flex_1().text_size(px(12.)).text_color(p.t3).child("Click a cell to select it. Click it again to edit, Enter to keep the change, Esc to cancel."))
             .when(pending > 0, |d| d.child(div().text_color(p.amber).font_weight(FontWeight::SEMIBOLD).child(format!("{edited} edited · {inserted} new · {deleted} deleted"))));
 
         match view {
@@ -734,6 +751,16 @@ impl AppView {
                 div().size_full().flex().flex_col().child(toolbar).child(div().flex_1().min_h_0().child(ddl))
             }
         }
+    }
+}
+
+fn read_only_text(kind_label: &str, reason: &str, no_key: bool) -> String {
+    if no_key {
+        "Read-only: this table has no primary key, so rows cannot be matched safely.".to_string()
+    } else if reason.contains("read-only") {
+        reason.to_string()
+    } else {
+        format!("Read-only: a {kind_label} cannot be edited here.")
     }
 }
 

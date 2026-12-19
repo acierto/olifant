@@ -42,7 +42,7 @@ const CHAR_PX: f32 = 7.4;
 
 impl Grid {
     pub fn new(result: ResultId, index: usize, columns: Arc<Vec<ColumnInfo>>) -> Self {
-        let widths = columns.iter().map(|c| (c.name.chars().count() as f32 * CHAR_PX + 28.0).clamp(80.0, 420.0)).collect();
+        let widths = columns.iter().map(|c| (c.name.chars().count() as f32 * 7.4 + c.type_name.chars().count() as f32 * 6.6 + 44.0).clamp(90.0, 420.0)).collect();
         Grid {
             result,
             index,

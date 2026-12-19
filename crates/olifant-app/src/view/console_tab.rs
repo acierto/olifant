@@ -3,6 +3,7 @@
 use super::link::{Link, OutKind, StmtState};
 use super::plan_tab::PlanTab;
 use super::tabs::{Tab, TabKind};
+use super::ui;
 use super::*;
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, InputState};
 use olifant_engine::classify::{self, Kind};
@@ -43,6 +44,8 @@ pub(super) struct ConsoleTab {
     pub editor: Entity<EditorState>,
     pub link: Link,
     pub history_open: bool,
+    /// The Messages pane is showing (otherwise Result, unless History is).
+    pub messages_open: bool,
     pub history_query: Entity<InputState>,
     pub history: Vec<Entry>,
     pub history_for: String,
@@ -90,6 +93,7 @@ impl AppView {
                 editor: editor.clone(),
                 link,
                 history_open: false,
+                messages_open: false,
                 history_query,
                 history: vec![],
                 history_for: String::new(),
@@ -158,6 +162,8 @@ impl AppView {
         }
         c.explain = None;
         c.explain_confirm = None;
+        c.messages_open = false;
+        c.history_open = false;
         c.link.last_run = stmts.clone();
         self.handle.run(console, stmts, false);
         cx.notify();
@@ -242,6 +248,9 @@ impl AppView {
         match ev {
             ConsoleEvent::RunFinished { run, .. } => {
                 let Some(c) = self.console_mut(id) else { return };
+                if c.link.grids.is_empty() && c.link.last_error.is_some() {
+                    c.messages_open = true;
+                }
                 let Some(ex) = c.explain.take_if(|e| e.run == *run) else { return };
                 let console = c.link.console;
                 // The plan is the one JSON cell of the explain statement's result.
@@ -346,14 +355,11 @@ impl AppView {
             div().text_size(px(11.)).opacity(0.8).child("⌘↵"),
         );
         let run = if !connected || running { run } else { run.on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::Current, window, cx))) };
-        let run_all = tb_btn(self, "run-all", None, "Run all", GBtn::Ghost, !connected || running);
-        let run_all = if !connected || running { run_all } else { run_all.on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::All, window, cx))) };
         let cancel = tb_btn(self, "cancel", None, "Cancel", GBtn::Ghost, !running);
         let cancel = if running { cancel.text_color(p.red).on_click(cx.listener(move |this, _, _, cx| this.cancel_console(id, cx))) } else { cancel };
-        let explain = tb_btn(self, "explain", Some("plan"), "Explain", GBtn::Ghost, !connected || running);
+        let explain = self.gbtn_c(("explain", id as usize), Some("plan"), Some(p.c_view), "Explain", GBtn::Ghost, !connected || running);
         let explain = if !connected || running { explain } else { explain.on_click(cx.listener(move |this, _, window, cx| this.explain_console(id, false, window, cx))) };
-        let analyze = tb_btn(self, "analyze", None, "Explain analyze", GBtn::Ghost, !connected || running);
-        let analyze = if !connected || running { analyze } else { analyze.on_click(cx.listener(move |this, _, window, cx| this.explain_console(id, true, window, cx))) };
+        let format = self.gbtn_c(("format", id as usize), Some("wand"), Some(p.c_type), "Format", GBtn::Ghost, !connected).on_click(cx.listener(move |this, _, window, cx| this.format_console(id, window, cx)));
 
         let toolbar = div()
             .h(px(40.))
@@ -365,10 +371,9 @@ impl AppView {
             .border_b_1()
             .border_color(p.line)
             .child(run)
-            .child(run_all)
-            .child(cancel)
+            .when(running, |d| d.child(cancel))
             .child(explain)
-            .child(analyze)
+            .child(format)
             .child(div().w(px(1.)).h(px(18.)).mx(px(4.)).bg(p.line))
             .child(
                 self.seg_box()
@@ -386,38 +391,26 @@ impl AppView {
                     }))),
             )
             .when(txn != TxnState::None, |d| {
-                d.child(
-                    div()
-                        .h(px(22.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(5.))
-                        .bg(if txn == TxnState::Failed { p.red } else { p.amber_bg })
-                        .text_color(if txn == TxnState::Failed { p.accent_fg } else { p.amber })
-                        .text_xs()
-                        .font_weight(FontWeight::BOLD)
-                        .child(if txn == TxnState::Failed { "TRANSACTION FAILED" } else { "IN TRANSACTION" }),
-                )
-                .child({
-                    let b = self.gbtn(("commit", id as usize), None, "Commit", GBtn::Outline, txn == TxnState::Failed);
-                    if txn == TxnState::Failed {
-                        b
-                    } else {
-                        b.on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
-                                this.handle.commit(console);
-                            }
-                            cx.notify();
-                        }))
-                    }
-                })
-                .child(self.gbtn(("rollback", id as usize), None, "Rollback", GBtn::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
-                        this.handle.rollback(console);
-                    }
-                    cx.notify();
-                })))
+                d.child(if txn == TxnState::Failed { ui::pill(&p, "Transaction failed", p.red, p.amber_bg) } else { ui::pill_amber(&p, "Transaction open") })
+                    .child({
+                        let b = self.gbtn(("commit", id as usize), Some("check"), "Commit", GBtn::Outline, txn == TxnState::Failed);
+                        if txn == TxnState::Failed {
+                            b
+                        } else {
+                            b.on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
+                                    this.handle.commit(console);
+                                }
+                                cx.notify();
+                            }))
+                        }
+                    })
+                    .child(self.gbtn(("rollback", id as usize), None, "Roll back", GBtn::Ghost, false).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
+                            this.handle.rollback(console);
+                        }
+                        cx.notify();
+                    })))
             })
             .child(div().flex_1())
             .when(read_only, |d| d.child(div().text_xs().text_color(p.t3).child("read-only connection")))
@@ -437,8 +430,8 @@ impl AppView {
                 .border_b_1()
                 .border_color(p.line)
                 .child(div().flex_1().min_w_0().text_color(p.amber).child(msg))
-                .child(Button::new(("ban-ok", id as usize)).primary().label(ok_label).on_click(cx.listener(move |this, _, w, cx| ok(this, w, cx))))
-                .child(Button::new(("ban-no", id as usize)).label("Cancel").on_click(cx.listener(move |this, _, w, cx| no(this, w, cx))))
+                .child(self.gbtn(("ban-ok", id as usize), None, ok_label, GBtn::Primary, false).on_click(cx.listener(move |this, _, w, cx| ok(this, w, cx))))
+                .child(self.gbtn(("ban-no", id as usize), None, "Cancel", GBtn::Outline, false).on_click(cx.listener(move |this, _, w, cx| no(this, w, cx))))
         };
 
         let confirm_banner = confirm.map(|verbs| {
@@ -485,59 +478,56 @@ impl AppView {
             .and_then(|a| self.console_ref(id).and_then(|c| c.link.grids.get(a)))
             .filter(|g| !g.complete && g.closed.is_none())
             .and_then(|g| self.console_ref(id).and_then(|c| c.link.console).map(|console| (console, g.result)));
-        // Results area: Result | Messages | History, as in the design.
-        let result_tab = |key: (&'static str, usize), label: String, on: bool| {
-            div()
-                .id(key)
-                .h(px(24.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(px(5.))
-                .cursor_pointer()
-                .text_color(if on { p.text } else { p.t2 })
-                .when(on, |d| d.bg(p.raised).font_weight(FontWeight::MEDIUM))
-                .hover(|d| d.bg(p.raised))
-                .child(label)
+        // Results strip: Result, Messages and History on the left; summary, Copy and Export on the right.
+        let messages_open = self.console_ref(id).is_some_and(|c| c.messages_open);
+        let single = tab_labels.len() <= 1;
+        let strip_btn = |key: (&'static str, usize), label: String, icon: Option<&str>, on: bool| {
+            let b = self.gbtn(key, icon, &label, GBtn::Ghost, false);
+            if on { b.bg(p.raised).text_color(p.text).font_weight(FontWeight::MEDIUM) } else { b }
         };
-        let mut strip = div().h(px(36.)).flex_none().px(px(10.)).flex().items_center().gap(px(2.)).border_b_1().border_color(p.line2).bg(p.bg);
+        let mut strip = div().h(px(38.)).flex_none().px(px(10.)).flex().items_center().gap(px(2.)).border_b_1().border_color(p.line).bg(p.panel);
         for (i, label) in tab_labels.into_iter().enumerate() {
-            strip = strip.child(
-                result_tab(("rtab", id as usize * 64 + i), label, active == Some(i) && !history_open).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        if let Some(c) = this.console_mut(id) {
-                            c.link.active = Some(i);
-                            c.history_open = false;
-                        }
-                        cx.notify();
-                    },
-                )),
-            );
+            let label = if single { "Result".to_string() } else { label };
+            strip = strip.child(strip_btn(("rtab", id as usize * 64 + i), label, None, active == Some(i) && !history_open && !messages_open).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    if let Some(c) = this.console_mut(id) {
+                        c.link.active = Some(i);
+                        c.history_open = false;
+                        c.messages_open = false;
+                    }
+                    cx.notify();
+                },
+            )));
+        }
+        let no_grids = active.is_none() && !messages_open && !history_open;
+        if single && no_grids {
+            strip = strip.child(strip_btn(("rtab-empty", id as usize), "Result".into(), None, true));
+        } else if single && active.is_none() {
+            strip = strip.child(strip_btn(("rtab-res", id as usize), "Result".into(), None, false).on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(c) = this.console_mut(id) {
+                    c.messages_open = false;
+                    c.history_open = false;
+                }
+                cx.notify();
+            })));
         }
         strip = strip
-            .child(
-                result_tab(("rtab-out", id as usize), if output_count > 0 { format!("Messages ({output_count})") } else { "Messages".into() }, active.is_none() && !history_open)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(c) = this.console_mut(id) {
-                            c.link.active = None;
-                            c.history_open = false;
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
-                result_tab(("rtab-hist", id as usize), "History".into(), history_open)
-                    .gap(px(6.))
-                    .child(crate::assets::icon("clock", 13.).text_color(p.t3))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_history(id, cx))),
-            )
+            .child(strip_btn(("rtab-out", id as usize), "Messages".into(), None, messages_open && !history_open).on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(c) = this.console_mut(id) {
+                    c.messages_open = true;
+                    c.history_open = false;
+                }
+                cx.notify();
+            })))
+            .child(strip_btn(("rtab-hist", id as usize), "History".into(), Some("clock"), history_open).on_click(cx.listener(move |this, _, _, cx| this.toggle_history(id, cx))))
             .child(div().flex_1())
-            .when_some(count_label, |d, l| d.child(div().text_color(p.t2).child(l)))
+            .when_some(count_label, |d, l| d.child(div().text_size(px(12.)).text_color(p.t3).mr(px(8.)).child(format!("{l} · {}", summary.clone()))))
+            .when(running, |d| d.child(div().text_color(p.green).mr(px(8.)).child("Running…")))
             .when_some(fetch_more, |d, (console, result)| {
                 d.child(
                     div()
                         .id(("fetch-all", id as usize))
-                        .ml(px(10.))
+                        .mr(px(8.))
                         .cursor_pointer()
                         .text_color(p.accent)
                         .child("Fetch all rows")
@@ -547,11 +537,38 @@ impl AppView {
                         })),
                 )
             })
-            .child(div().text_color(p.t3).ml(px(10.)).child(summary.clone()))
-            .when(running, |d| d.child(div().text_color(p.green).ml(px(8.)).child("Running…")));
+            .child(ui::icon_button(&p, ("copy-result", id as usize), "copy", None).on_click(cx.listener(move |this, _, _, cx| this.copy_result(id, cx))))
+            .child(ui::icon_button(&p, ("export-result", id as usize), "export", None).on_click(cx.listener(move |this, _, _, cx| this.export_result(id, cx))));
 
+        let never_run = output_count == 0 && summary.is_empty() && !running;
         let results: AnyElement = if history_open {
             self.render_history(id, cx).into_any_element()
+        } else if messages_open {
+            self.render_output(id)
+        } else if let (None, true) = (active, never_run) {
+            let hint = |k: &str, t: &str| div().flex().items_center().gap(px(6.)).child(ui::kbd(&p, k)).child(div().text_color(p.t2).child(t.to_string()));
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .child(crate::assets::icon("term", 28.).text_color(p.t3))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(15.)).child("Results appear here"))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(18.))
+                        .mt(px(6.))
+                        .child(hint("⌘↵", "Run statement"))
+                        .child(hint("⌘E", "Explain"))
+                        .child(hint("⌘K", "Search"))
+                        .child(hint("⌘T", "New console")),
+                )
+                .into_any_element()
+        } else if active.is_none() {
+            div().size_full().flex().items_center().justify_center().text_color(p.t3).child("Statement ran. It returns no rows.").into_any_element()
         } else if let Some(gix) = active {
             let viewer = self.render_value_viewer(id, gix, cx);
             let note = closed_note.map(|n| div().px_3().py_1().text_xs().text_color(p.amber).bg(p.amber_bg).child(format!("This result was {n}. Run the statement again to see more rows.")));
@@ -598,7 +615,7 @@ impl AppView {
         let mut list = div().id(("out", id as usize)).size_full().overflow_y_scroll().p_2().flex().flex_col().gap_1();
         if c.link.output.is_empty() {
             return list
-                .child(div().p_3().text_color(p.t3).child("Run a statement. Messages, notices and errors appear here. Cmd+Enter runs the statement under the cursor."))
+                .child(div().p_3().text_color(p.t3).child("Nothing run yet."))
                 .into_any_element();
         }
         // Newest at the bottom, as in a terminal.
@@ -615,50 +632,107 @@ impl AppView {
                     .py_1()
                     .rounded_sm()
                     .when(line.kind == OutKind::Error, |d| d.bg(p.amber_bg))
-                    .child(div().text_color(colour).font_weight(FontWeight::SEMIBOLD).child(line.text.clone()))
+                    .child(div().text_color(if line.kind == OutKind::Ok { p.t2 } else { colour }).font_family(crate::theme::MONO).text_size(px(12.5)).child(line.text.clone()))
                     .when_some(line.detail.clone(), |d, t| d.child(div().text_xs().text_color(p.t2).font_family(crate::theme::MONO).child(t))),
             );
         }
         list.into_any_element()
     }
 
-    fn render_history(&mut self, id: u64, cx: &mut Context<Self>) -> Div {
+    fn render_history(&mut self, id: u64, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = self.pal;
-        let Some(c) = self.console_ref(id) else { return div() };
-        let q = c.history_query.clone();
-        let mut list = div().id(("hist", id as usize)).flex_1().min_h_0().overflow_y_scroll().flex().flex_col();
+        let Some(c) = self.console_ref(id) else { return div().id("hist-none") };
+        let mut list = div().id(("hist", id as usize)).size_full().overflow_y_scroll().flex().flex_col();
         if c.history.is_empty() {
-            list = list.child(div().p_3().text_color(p.t3).child("Nothing in the history matches."));
+            list = list.child(div().p_3().text_color(p.t3).child("Nothing in the history yet."));
         }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         for (i, e) in c.history.clone().into_iter().enumerate() {
             let sql = e.sql.clone();
-            let first = e.sql.lines().next().unwrap_or("").chars().take(120).collect::<String>();
-            let when = format_time(e.at);
-            let detail = format!(
-                "{} · {} · {} ms{}",
-                when,
-                e.profile_name,
-                e.duration_ms,
-                e.rows.map(|r| format!(" · {r} rows")).unwrap_or_default()
-            );
+            let first = e.sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            let detail = format!("{} · {} ms{}", age_text(now.saturating_sub(e.at)), e.duration_ms, e.rows.map(|r| format!(" · {r} {}", if r == 1 { "row" } else { "rows" })).unwrap_or_default());
             list = list.child(
                 div()
                     .id(("hist-row", id as usize * 4096 + i))
+                    .h(px(30.))
+                    .flex_none()
                     .px_3()
-                    .py_1()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
                     .cursor_pointer()
-                    .hover(|d| d.bg(p.raised))
-                    .child(div().font_family(crate::theme::MONO).text_xs().text_color(if e.ok { p.text } else { p.red }).child(first))
-                    .child(div().text_xs().text_color(p.t3).child(detail))
+                    .border_b_1()
+                    .border_color(p.line2)
+                    .hover(|d| d.bg(p.panel))
+                    .child(div().size(px(7.)).flex_none().rounded_full().bg(if e.ok { p.green } else { p.red }))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(crate::theme::MONO).text_size(px(12.5)).child(first))
+                    .child(div().flex_none().text_size(px(12.)).text_color(p.t3).child(detail))
                     .on_click(cx.listener(move |this, _, window, cx| this.use_history_entry(id, sql.clone(), window, cx))),
             );
         }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(div().p_2().child(Input::new(&q)))
-            .child(list)
+        list
+    }
+
+    /// Replace the editor text with the formatted statements.
+    pub(super) fn format_console(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(c) = self.console_ref(id) else { return };
+        let editor = c.editor.clone();
+        let text = editor.read(cx).value().to_string();
+        let formatted = crate::structure::format_sql(&text);
+        if !formatted.is_empty() && formatted != text {
+            editor.update(cx, |s, cx| s.set_value(formatted, window, cx));
+        }
+    }
+
+    fn active_grid_text(&self, id: u64, sep: char) -> Option<(String, usize)> {
+        let c = self.console_ref(id)?;
+        let g = c.link.grids.get(c.link.active?)?;
+        let quote = |t: &str| if sep == ',' && t.contains([',', '"', '\n']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t.to_string() };
+        let mut out = g.columns.iter().map(|c| quote(&c.name)).collect::<Vec<_>>().join(&sep.to_string());
+        for r in &g.rows {
+            out.push('\n');
+            out.push_str(&r.iter().map(|v| quote(&v.display().unwrap_or_default())).collect::<Vec<_>>().join(&sep.to_string()));
+        }
+        Some((out, g.rows.len()))
+    }
+
+    /// Copy the loaded rows of the shown result as tab-separated text.
+    pub(super) fn copy_result(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some((text, n)) = self.active_grid_text(id, '\t') {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.set_status(format!("Copied {n} rows"));
+        }
+    }
+
+    /// Save the loaded rows of the shown result as a CSV file.
+    pub(super) fn export_result(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some((text, n)) = self.active_grid_text(id, ',') else { return };
+        let dir = dirs_home();
+        let rx = cx.prompt_for_new_path(&dir, Some("result.csv"));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                let msg = match std::fs::write(&path, text) {
+                    Ok(()) => format!("Exported {n} rows to {}", path.display()),
+                    Err(e) => format!("Could not write {}: {e}", path.display()),
+                };
+                let _ = this.update(cx, |this, cx| { this.set_status(msg); cx.notify(); });
+            }
+        })
+        .detach();
+    }
+}
+
+fn dirs_home() -> std::path::PathBuf {
+    std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/"))
+}
+
+/// "just now", "4 min ago", "3 h ago", "2 d ago".
+fn age_text(secs: u64) -> String {
+    match secs {
+        0..=59 => "just now".into(),
+        60..=3599 => format!("{} min ago", secs / 60),
+        3600..=86_399 => format!("{} h ago", secs / 3600),
+        _ => format!("{} d ago", secs / 86_400),
     }
 }
 

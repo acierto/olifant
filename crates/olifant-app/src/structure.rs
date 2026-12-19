@@ -165,3 +165,117 @@ pub fn format_change(preview: &str) -> String {
     out
 }
 
+
+// ---- Format (console toolbar) -----------------------------------------------------------
+
+/// Words the editor treats as keywords; Format lower-cases them.
+pub const SQL_KEYWORDS: &[&str] = &[
+    "select", "from", "where", "and", "or", "not", "insert", "into", "values", "update", "set", "delete", "create", "table", "alter",
+    "drop", "rename", "to", "column", "schema", "database", "view", "materialized", "foreign", "function", "procedure", "sequence",
+    "type", "domain", "role", "extension", "cascade", "with", "force", "returning", "default", "null", "is", "distinct", "join",
+    "left", "right", "inner", "outer", "full", "cross", "on", "group", "by", "order", "limit", "offset", "having", "as", "in", "like",
+    "ilike", "case", "when", "then", "else", "end", "union", "all", "explain", "analyze", "begin", "commit", "rollback", "primary",
+    "key", "references", "unique", "check", "index", "using", "if", "exists", "desc", "asc", "between", "true", "false",
+];
+
+fn split_statements(sql: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quote): (Vec<String>, String, Option<char>) = (vec![], String::new(), None);
+    for c in sql.chars() {
+        match quote {
+            Some(q) => {
+                cur.push(c);
+                if c == q {
+                    quote = None;
+                }
+            }
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                cur.push(c);
+            }
+            None if c == ';' => out.push(std::mem::take(&mut cur)),
+            None => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// One statement: lower-case keywords, each main clause on its own line (spec "Editor").
+fn format_one(sql: &str) -> String {
+    let chars: Vec<char> = sql.trim().chars().collect();
+    let (mut out, mut depth, mut i) = (String::new(), 0i32, 0);
+    let mut prev_word = String::new();
+    let break_words = ["from", "where", "group", "order", "limit", "having", "union", "left", "right", "inner", "full", "cross", "join"];
+    let join_mods = ["left", "right", "inner", "full", "cross", "outer", "natural"];
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] != c {
+                j += 1;
+            }
+            let j = (j + 1).min(chars.len());
+            out.extend(&chars[i..j]);
+            i = j;
+            prev_word.clear();
+        } else if c == '-' && chars.get(i + 1) == Some(&'-') {
+            let j = chars[i..].iter().position(|&x| x == '\n').map(|p| i + p).unwrap_or(chars.len());
+            out.extend(&chars[i..j]);
+            out.push('\n');
+            i = j + 1;
+        } else if c.is_alphabetic() || c == '_' {
+            let mut j = i;
+            while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '$') {
+                j += 1;
+            }
+            let word: String = chars[i..j].iter().collect();
+            let lower = word.to_lowercase();
+            let is_kw = SQL_KEYWORDS.contains(&lower.as_str());
+            let breaks = depth == 0
+                && break_words.contains(&lower.as_str())
+                && !out.is_empty()
+                && prev_word != "delete"
+                && !join_mods.contains(&prev_word.as_str())
+                && !(lower == "join" && join_mods.contains(&prev_word.as_str()))
+                && !(lower == "by" || lower == "outer");
+            if breaks {
+                while out.ends_with(' ') {
+                    out.pop();
+                }
+                out.push('\n');
+            }
+            out.push_str(if is_kw { &lower } else { &word });
+            prev_word = lower;
+            i = j;
+        } else if c.is_whitespace() {
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push(' ');
+            }
+        } else {
+            if c == '(' {
+                depth += 1;
+            } else if c == ')' {
+                depth -= 1;
+            }
+            out.push(c);
+            i += 1;
+            prev_word.clear();
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Format every statement of the editor text; statements are separated by a blank line.
+pub fn format_sql(sql: &str) -> String {
+    let parts: Vec<String> = split_statements(sql).iter().map(|s| format_one(s)).filter(|s| !s.is_empty()).collect();
+    let mut text = parts.join(";\n\n");
+    if !parts.is_empty() && sql.trim_end().ends_with(';') {
+        text.push(';');
+    }
+    text
+}
