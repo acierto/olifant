@@ -37,9 +37,9 @@
 - [x] 5.1 Add console tabs with the SQL editor (highlighting), run current, run selection, run all and cancel, and verify by driving the window on macOS
 - [x] 5.2 Add the results grid (virtualized, paged, NULL styling, row count "500+", fetch all, value viewer for JSON and long text) and verify a 1000000-row result scrolls and pages in the window
 - [ ] 5.3 Add the output panel, transaction controls with the in-transaction marker, history panel and the production marker, and verify in the window
-- [ ] 5.4 Add table view tabs opened from the tree with sort, filter, pending-change marking, SQL preview, revert, submit and confirmation, and verify an edit, an insert, a delete and a concurrent-change rejection in the window
-- [ ] 5.5 Add DDL tabs with Open in console from the tree, and verify for a table, a view and a function
-- [ ] 5.6 Add Explain and Explain analyze with the tree-table plan view, node details and raw tabs, and verify in the window with a seq-scan query and a data-changing statement
+- [x] 5.4 Add table view tabs opened from the tree with sort, filter, pending-change marking, SQL preview, revert, submit and confirmation, and verify an edit, an insert, a delete and a concurrent-change rejection in the window
+- [x] 5.5 Add DDL tabs with Open in console from the tree, and verify for a table, a view and a function
+- [x] 5.6 Add Explain and Explain analyze with the tree-table plan view, node details and raw tabs, and verify in the window with a seq-scan query and a data-changing statement
 
 ## 6. Release
 
