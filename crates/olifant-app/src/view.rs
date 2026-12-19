@@ -9,6 +9,7 @@ mod link;
 mod plan_tab;
 mod table_tab;
 mod tabs;
+pub(crate) mod ui;
 
 use crate::form::{FormData, Mode};
 use crate::theme::{self, Palette};

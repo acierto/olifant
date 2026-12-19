@@ -13,7 +13,7 @@ pub mod split;
 pub mod value;
 
 use olifant_catalog::{
-    Catalog, DatabaseInfo, Object, QuickOpenHit, SchemaInfo, ServerObjects, TableDetails,
+    Activity, Catalog, DatabaseInfo, DbExtras, Object, QuickOpenHit, SchemaInfo, ServerObjects, TableDetails,
 };
 use olifant_connect::{ConnectError, Dialer, Profile, build_dialer, connect};
 pub use console::{
@@ -21,6 +21,7 @@ pub use console::{
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
@@ -60,6 +61,24 @@ pub enum Event {
     ServerObjects {
         session: SessionId,
         result: NodeResult<Arc<ServerObjects>>,
+    },
+    /// Connections, uptime and sessions of the server.
+    Activity {
+        session: SessionId,
+        result: NodeResult<Activity>,
+    },
+    /// Extensions, largest tables and counts of one database.
+    DbExtras {
+        session: SessionId,
+        database: String,
+        result: NodeResult<Arc<DbExtras>>,
+    },
+    /// A Rename or Drop statement finished. `request` is the id returned when it was started.
+    AdminDone {
+        request: RequestId,
+        sql: String,
+        /// Milliseconds on success, the server's message on failure.
+        result: Result<u64, String>,
     },
     Schemas {
         session: SessionId,
@@ -301,6 +320,92 @@ impl Handle {
             let result = cat.server_objects(refresh).await.map_err(|e| e.to_string());
             this.send(Event::ServerObjects { session, result });
         });
+    }
+
+    /// Live server facts (connections, uptime, sessions).
+    pub fn load_activity(&self, session: SessionId) {
+        self.with_catalog(session, None, move |this, cat| async move {
+            let result = cat.activity().await.map_err(|e| e.to_string());
+            this.send(Event::Activity { session, result });
+        });
+    }
+
+    /// Extensions, largest tables and counts of `database`; opens a connection to it when needed.
+    pub fn load_db_extras(&self, session: SessionId, database: &str, refresh: bool) {
+        let db = database.to_string();
+        self.with_catalog(session, Some(database), move |this, cat| async move {
+            let result = cat.db_extras(refresh).await.map_err(|e| e.to_string());
+            this.send(Event::DbExtras { session, database: db, result });
+        });
+    }
+
+    /// Run a Rename or Drop statement on `database` through the session's own connection to it.
+    /// `close_first` names a database whose connection the session holds and must release first
+    /// (dropping or renaming it would otherwise be refused). Answers with `AdminDone`.
+    pub fn run_admin(&self, session: SessionId, database: &str, sql: &str, close_first: Option<&str>) -> RequestId {
+        let request = RequestId(self.next());
+        let (db, sql, close) = (database.to_string(), sql.to_string(), close_first.map(str::to_string));
+        let Some(s) = self.session(session) else {
+            self.send(Event::AdminDone { request, sql, result: Err("the connection is closed".into()) });
+            return request;
+        };
+        let this = self.clone();
+        self.rt.spawn(async move {
+            if let Some(c) = &close {
+                s.catalogs.lock().await.remove(c);
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            let t = Instant::now();
+            let result = match s.catalog(&db).await {
+                Ok(cat) => cat.execute(&sql).await.map(|_| t.elapsed().as_millis() as u64).map_err(|e| e.to_string()),
+                Err(m) => Err(m),
+            };
+            this.send(Event::AdminDone { request, sql, result });
+        });
+        request
+    }
+
+    /// Run a statement on a fresh connection to another database of the same server, for the
+    /// database the window is using (Postgres refuses to drop or rename it from inside). The
+    /// caller disconnects its session first. Answers with `AdminDone`.
+    pub fn run_admin_oneoff(&self, profile: Profile, password: Option<String>, via_database: &str, sql: &str) -> RequestId {
+        let request = RequestId(self.next());
+        let (via, sql) = (via_database.to_string(), sql.to_string());
+        let this = self.clone();
+        self.rt.spawn(async move {
+            let t = Instant::now();
+            let result = async {
+                let dialer = build_dialer(profile.clone()).await.map_err(|e| e.to_string())?;
+                // Give Postgres a moment to notice the closed sessions.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let conn = connect(dialer, profile, Some(via), password, std::future::pending()).await.map_err(|e| e.to_string())?;
+                conn.client.batch_execute(&sql).await.map_err(|e| e.to_string())?;
+                Ok(t.elapsed().as_millis() as u64)
+            }
+            .await;
+            this.send(Event::AdminDone { request, sql, result });
+        });
+        request
+    }
+
+    /// Add an entry to the statement history for something Olifant ran for the user
+    /// (a submitted edit, a rename or a drop).
+    pub fn log_statement(&self, profile: &Profile, database: &str, sql: &str, duration_ms: u64, rows: Option<u64>, error: Option<String>) {
+        let Some(path) = self.inner.history_path.clone() else { return };
+        let _ = history::append(
+            &path,
+            &history::Entry {
+                at: history::now(),
+                profile_id: profile.id.clone(),
+                profile_name: profile.name.clone(),
+                database: database.to_string(),
+                sql: sql.to_string(),
+                duration_ms,
+                rows,
+                ok: error.is_none(),
+                error,
+            },
+        );
     }
 
     /// Schema names of a database; opens a second connection when it is not

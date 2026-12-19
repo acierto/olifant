@@ -1,6 +1,7 @@
 //! Reads the Postgres system catalogs and caches what it finds, per
 //! connection. Knows nothing about the UI.
 
+pub mod admin;
 mod cache;
 pub mod ddl;
 pub mod error;

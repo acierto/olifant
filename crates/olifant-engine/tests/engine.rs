@@ -100,7 +100,17 @@ mod docker {
 
         h.load_server_objects(s, false);
         let Event::ServerObjects { result: Ok(so), .. } = next_event(&mut rx).await else { panic!() };
-        assert!(so.extensions.iter().any(|e| e.name == "plpgsql"));
+        assert!(so.roles.iter().any(|r| r.name == "olifant" && r.superuser));
+
+        h.load_db_extras(s, "olifant", false);
+        let Event::DbExtras { result: Ok(x), .. } = next_event(&mut rx).await else { panic!() };
+        assert!(x.extensions.iter().any(|e| e.name == "plpgsql" && !e.schema.is_empty()));
+        assert!(x.connections >= 1);
+
+        h.load_activity(s);
+        let Event::Activity { result: Ok(a), .. } = next_event(&mut rx).await else { panic!() };
+        assert!(a.max_connections > 0 && a.started_at > 0 && a.signed_in_as == "olifant");
+        assert!(!a.sessions.is_empty());
 
         h.quick_open(s, "usrord", 5);
         let Event::QuickOpen { hits, .. } = next_event(&mut rx).await else { panic!() };

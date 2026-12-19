@@ -1,0 +1,287 @@
+//! Shared components of the redesign (`docs/design/ui-implementation-spec.md`, "Shared components").
+//! Every screen is assembled from these; they take the palette and return plain GPUI elements.
+
+use crate::theme::Palette;
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Ghost,
+    Outline,
+    Primary,
+    /// Only the confirm button of a Drop dialog.
+    Danger,
+}
+
+/// A 28 px button: 6 px radius, 9 px side padding, 6 px gap between a 14 px icon and the label.
+pub fn button(p: &Palette, id: impl Into<ElementId>, icon: Option<&str>, label: &str, v: Variant, disabled: bool) -> Stateful<Div> {
+    let filled = matches!(v, Variant::Primary | Variant::Danger);
+    let fill = if v == Variant::Danger { p.red } else { p.accent };
+    let icon_color = if filled { p.accent_fg } else { p.t2 };
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(9.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(if v == Variant::Outline { p.line } else { rgba(0x00000000) })
+        .text_color(match v {
+            Variant::Outline => p.text,
+            Variant::Ghost => p.t2,
+            _ => p.accent_fg,
+        })
+        .when(filled, |d| d.bg(fill).font_weight(FontWeight::SEMIBOLD))
+        .when(disabled, |d| d.opacity(0.45).cursor_not_allowed())
+        .when(!disabled, |d| {
+            d.cursor_pointer().hover(|d| if filled { d } else { d.bg(p.raised).text_color(p.text) })
+        })
+        .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(icon_color)))
+        .when(!label.is_empty(), |d| d.child(label.to_string()))
+}
+
+/// A 28 by 28 ghost icon button.
+pub fn icon_button(p: &Palette, id: impl Into<ElementId>, icon: &str, color: Option<Rgba>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .size(px(28.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|d| d.bg(p.raised))
+        .child(crate::assets::icon(icon, 14.).text_color(color.unwrap_or(p.t2)))
+}
+
+/// A 22 px fully rounded pill.
+pub fn pill(p: &Palette, text: &str, fg: Rgba, bg: Rgba) -> Div {
+    let _ = p;
+    div()
+        .h(px(22.))
+        .px(px(9.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(5.))
+        .rounded_full()
+        .bg(bg)
+        .text_color(fg)
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .child(text.to_string())
+}
+
+pub fn pill_neutral(p: &Palette, text: &str) -> Div {
+    pill(p, text, p.t2, p.raised)
+}
+
+pub fn pill_amber(p: &Palette, text: &str) -> Div {
+    pill(p, text, p.amber, p.amber_bg)
+}
+
+/// A 36 px square badge, 9 px radius, 16% of its colour over bg, with an 18 px icon.
+pub fn badge(p: &Palette, icon: &str, color: Rgba) -> Div {
+    let mut tint = color;
+    tint.a = 0.16;
+    let _ = p;
+    div()
+        .size(px(36.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .bg(tint)
+        .child(crate::assets::icon(icon, 18.).text_color(color))
+}
+
+/// A 6 px bar, 3 px radius, raised track, accent fill. `frac` is 0..=1.
+pub fn bar(p: &Palette, frac: f32, width: f32, fill: Option<Rgba>) -> Div {
+    div().w(px(width)).h(px(6.)).flex_none().rounded(px(3.)).bg(p.raised).child(
+        div().h_full().w(px(width * frac.clamp(0., 1.))).rounded(px(3.)).bg(fill.unwrap_or(p.accent)),
+    )
+}
+
+/// A card: bg fill, 1 px line border, 10 px radius.
+pub fn card(p: &Palette) -> Div {
+    div().bg(p.bg).border_1().border_color(p.line).rounded(px(10.)).overflow_hidden()
+}
+
+/// A tile: a card with a 3 px coloured top edge, label, 20 px value, one line of hint and an optional bar.
+pub fn tile(p: &Palette, edge: Rgba, label: &str, value: &str, hint: &str, bar_frac: Option<f32>) -> Div {
+    card(p)
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(div().h(px(3.)).bg(edge))
+        .child(
+            div()
+                .px(px(14.))
+                .py(px(10.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().text_size(px(12.)).text_color(p.t2).child(label.to_string()))
+                .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child(value.to_string()))
+                .child(div().text_size(px(12.)).text_color(p.t3).whitespace_nowrap().overflow_hidden().child(hint.to_string()))
+                .when_some(bar_frac, |d, f| d.child(div().mt(px(4.)).child(bar(p, f, 160., None)))),
+        )
+}
+
+/// Info banner: selection fill, 8 px radius, 9 by 12 px padding.
+pub fn banner(p: &Palette) -> Div {
+    div().flex().items_center().gap(px(10.)).px(px(12.)).py(px(9.)).rounded(px(8.)).bg(p.sel).text_color(p.text)
+}
+
+/// A bordered shortcut hint, 11 px text-3.
+pub fn kbd(p: &Palette, text: &str) -> Div {
+    div()
+        .px(px(5.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(p.line)
+        .text_size(px(11.))
+        .text_color(p.t3)
+        .child(text.to_string())
+}
+
+/// A 12 px weight 600 section label in text-2.
+pub fn section_label(p: &Palette, text: &str) -> Div {
+    div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.t2).child(text.to_string())
+}
+
+/// A label above a control: 12 px text-2 at weight 500.
+pub fn labelled(p: &Palette, label: &str, body: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(p.t2).child(label.to_string()))
+        .child(body)
+}
+
+/// A 30 px text input shell (6 px radius, 1 px line border, bg fill) around an input element.
+pub fn input_box(p: &Palette) -> Div {
+    div().h(px(30.)).px(px(8.)).flex().items_center().rounded(px(6.)).border_1().border_color(p.line).bg(p.bg)
+}
+
+/// The segmented control track and one option.
+pub fn seg_track(p: &Palette) -> Div {
+    div().flex().flex_none().items_center().p(px(2.)).rounded(px(7.)).bg(p.raised)
+}
+
+pub fn seg_option(p: &Palette, id: impl Into<ElementId>, label: &str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(24.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded(px(5.))
+        .cursor_pointer()
+        .text_color(if on { p.accent } else { p.t2 })
+        .when(on, |d| d.bg(p.bg).font_weight(FontWeight::MEDIUM).shadow_sm())
+        .child(label.to_string())
+}
+
+/// A dialog over the scrim. `body` is the dialog's content; clicking the scrim runs nothing here
+/// (the caller closes with Esc and its own buttons, so a stray click never discards typing).
+pub fn dialog(p: &Palette, width: f32, body: impl IntoElement) -> Div {
+    let panel = div()
+        .w(px(width))
+        .max_w_full()
+        .bg(p.bg)
+        .border_1()
+        .border_color(p.line)
+        .rounded(px(12.))
+        .shadow(menu_shadow(p))
+        .overflow_hidden()
+        .occlude()
+        .child(body);
+    div().absolute().inset_0().bg(p.scrim).flex().justify_center().pt(px(72.)).child(panel)
+}
+
+/// Shadow style for menus and dialogs.
+pub fn menu_shadow(p: &Palette) -> Vec<BoxShadow> {
+    vec![BoxShadow { color: p.shadow.into(), offset: point(px(0.), px(16.)), blur_radius: px(48.), spread_radius: px(0.), inset: false }]
+}
+
+/// Highlights SQL text with the token colours (keywords accent, strings green, numbers amber,
+/// function names purple, comments text-3). Returns one element per line.
+pub fn sql_lines(p: &Palette, sql: &str) -> Vec<Div> {
+    sql.lines().map(|l| sql_line(p, l)).collect()
+}
+
+const KEYWORDS: &[&str] = &[
+    "select", "from", "where", "and", "or", "not", "insert", "into", "values", "update", "set", "delete", "create", "table", "alter",
+    "drop", "rename", "to", "column", "schema", "database", "view", "materialized", "foreign", "function", "procedure", "sequence",
+    "type", "domain", "role", "extension", "cascade", "with", "force", "returning", "default", "null", "is", "distinct", "join",
+    "left", "right", "inner", "outer", "on", "group", "by", "order", "limit", "offset", "having", "as", "in", "like", "ilike",
+    "case", "when", "then", "else", "end", "union", "all", "explain", "analyze", "begin", "commit", "rollback", "primary", "key",
+    "references", "unique", "check", "index", "using", "if", "exists", "desc", "asc", "search_path",
+];
+
+pub fn sql_line(p: &Palette, line: &str) -> Div {
+    let mut out = div().flex().flex_none().whitespace_nowrap().font_family(crate::theme::MONO).text_size(px(12.5)).min_h(px(22.)).items_center();
+    let b: Vec<char> = line.chars().collect();
+    let (mut i, n) = (0, b.len());
+    let push = |out: Div, s: String, c: Rgba| out.child(div().text_color(c).child(s));
+    while i < n {
+        let c = b[i];
+        if c == '-' && i + 1 < n && b[i + 1] == '-' {
+            out = push(out, b[i..].iter().collect(), p.t3);
+            break;
+        } else if c == '\'' {
+            let mut j = i + 1;
+            while j < n && b[j] != '\'' {
+                j += 1;
+            }
+            j = (j + 1).min(n);
+            out = push(out, b[i..j].iter().collect(), p.green);
+            i = j;
+        } else if c.is_ascii_digit() {
+            let mut j = i;
+            while j < n && (b[j].is_ascii_digit() || b[j] == '.') {
+                j += 1;
+            }
+            out = push(out, b[i..j].iter().collect(), p.amber);
+            i = j;
+        } else if c.is_alphabetic() || c == '_' {
+            let mut j = i;
+            while j < n && (b[j].is_alphanumeric() || b[j] == '_') {
+                j += 1;
+            }
+            let w: String = b[i..j].iter().collect();
+            let lower = w.to_lowercase();
+            let color = if KEYWORDS.contains(&lower.as_str()) {
+                p.accent
+            } else if j < n && b[j] == '(' {
+                p.purple
+            } else {
+                p.text
+            };
+            out = push(out, w, color);
+            i = j;
+        } else {
+            let mut j = i;
+            while j < n && !(b[j].is_alphanumeric() || b[j] == '_' || b[j] == '\'' || b[j] == '-') {
+                j += 1;
+            }
+            if j == i {
+                j = i + 1;
+            }
+            out = push(out, b[i..j].iter().collect::<String>().replace(' ', "\u{a0}"), p.text);
+            i = j;
+        }
+    }
+    out
+}

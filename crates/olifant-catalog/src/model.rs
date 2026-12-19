@@ -5,6 +5,9 @@ pub struct DatabaseInfo {
     pub name: String,
     pub owner: String,
     pub size_bytes: i64,
+    pub encoding: String,
+    /// Sessions connected to this database right now.
+    pub connections: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,18 +15,62 @@ pub struct RoleInfo {
     pub name: String,
     pub can_login: bool,
     pub superuser: bool,
+    pub create_db: bool,
+    /// Roles this role is a member of.
+    pub member_of: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionInfo {
     pub name: String,
     pub version: String,
+    pub schema: String,
+    /// What the extension adds (`pg_available_extensions.comment`).
+    pub description: String,
 }
 
+/// Server-wide lists (roles). Extensions are per database: see [`DbExtras`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerObjects {
     pub roles: Vec<RoleInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub pid: i32,
+    pub user: String,
+    pub database: String,
+    pub state: String,
+    pub query: String,
+}
+
+/// Live server facts for the server overview.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Activity {
+    pub max_connections: i64,
+    /// `pg_postmaster_start_time()` as Unix seconds.
+    pub started_at: i64,
+    pub signed_in_as: String,
+    pub sessions: Vec<SessionInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LargeTable {
+    pub schema: String,
+    pub name: String,
+    pub rows: i64,
+    pub size_bytes: i64,
+}
+
+/// Per-database facts for the Explorer's Extensions group and the database overview.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DbExtras {
     pub extensions: Vec<ExtensionInfo>,
+    /// The five largest tables.
+    pub largest: Vec<LargeTable>,
+    pub table_count: i64,
+    pub total_rows: i64,
+    pub connections: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 struct Cache {
     databases: Option<Arc<Vec<DatabaseInfo>>>,
     server: Option<Arc<ServerObjects>>,
+    extras: Option<Arc<DbExtras>>,
     schemas: Option<Arc<Vec<SchemaInfo>>>,
     objects: HashMap<String, Arc<Vec<Object>>>,
     details: HashMap<u32, Arc<TableDetails>>,
@@ -75,6 +76,26 @@ impl Catalog {
         let v = Arc::new(queries::server_objects(self.read()).await?);
         self.cache.lock().unwrap().server = Some(v.clone());
         Ok(v)
+    }
+
+    /// Live server facts; never cached, they change every second.
+    pub async fn activity(&self) -> Result<Activity, CatalogError> {
+        queries::activity(self.read()).await
+    }
+
+    pub async fn db_extras(&self, refresh: bool) -> Result<Arc<DbExtras>, CatalogError> {
+        if !refresh && let Some(v) = self.cache.lock().unwrap().extras.clone() {
+            return Ok(v);
+        }
+        let v = Arc::new(queries::db_extras(self.read()).await?);
+        self.cache.lock().unwrap().extras = Some(v.clone());
+        Ok(v)
+    }
+
+    /// Run one statement (Rename and Drop). Nothing is cached about it; callers refresh afterwards.
+    pub async fn execute(&self, sql: &str) -> Result<(), CatalogError> {
+        self.conn.client.batch_execute(sql).await?;
+        Ok(())
     }
 
     /// Schema names. System schemas are included only with `show_system`.

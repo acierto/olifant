@@ -20,28 +20,83 @@ pub async fn check_version(c: &Client) -> Result<i32, CatalogError> {
 pub async fn databases(c: &Client) -> Result<Vec<DatabaseInfo>, CatalogError> {
     let rows = c
         .query(
-            "select datname, pg_get_userbyid(datdba), pg_database_size(datname) from pg_database
-             where not datistemplate and datallowconn order by datname",
+            "select d.datname, pg_get_userbyid(d.datdba), pg_database_size(d.datname), pg_encoding_to_char(d.encoding),
+                    (select count(*) from pg_stat_activity a where a.datname = d.datname)
+             from pg_database d where not d.datistemplate and d.datallowconn order by d.datname",
             &[],
         )
         .await?;
-    Ok(rows.iter().map(|r| DatabaseInfo { name: r.get(0), owner: r.get(1), size_bytes: r.get(2) }).collect())
+    Ok(rows
+        .iter()
+        .map(|r| DatabaseInfo { name: r.get(0), owner: r.get(1), size_bytes: r.get(2), encoding: r.get(3), connections: r.get(4) })
+        .collect())
 }
 
 pub async fn server_objects(c: &Client) -> Result<ServerObjects, CatalogError> {
     let roles = c
-        .query("select rolname, rolcanlogin, rolsuper from pg_roles where rolname !~ '^pg_' order by rolname", &[])
+        .query(
+            "select r.rolname, r.rolcanlogin, r.rolsuper, r.rolcreatedb,
+                    coalesce((select array_agg(g.rolname order by g.rolname) from pg_auth_members m
+                              join pg_roles g on g.oid = m.roleid where m.member = r.oid), '{}')
+             from pg_roles r where r.rolname !~ '^pg_' order by r.rolname",
+            &[],
+        )
         .await?
         .iter()
-        .map(|r| RoleInfo { name: r.get(0), can_login: r.get(1), superuser: r.get(2) })
+        .map(|r| RoleInfo { name: r.get(0), can_login: r.get(1), superuser: r.get(2), create_db: r.get(3), member_of: r.get(4) })
         .collect();
+    Ok(ServerObjects { roles })
+}
+
+/// Connections, uptime and sessions of the server.
+pub async fn activity(c: &Client) -> Result<Activity, CatalogError> {
+    let head = c
+        .query_one(
+            "select current_setting('max_connections')::bigint, extract(epoch from pg_postmaster_start_time())::bigint, current_user::text",
+            &[],
+        )
+        .await?;
+    let sessions = c
+        .query(
+            "select pid, coalesce(usename, ''), coalesce(datname, ''), coalesce(state, ''), coalesce(query, '')
+             from pg_stat_activity where backend_type = 'client backend'
+             order by (state = 'active') desc, pid limit 100",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| SessionInfo { pid: r.get(0), user: r.get(1), database: r.get(2), state: r.get(3), query: r.get(4) })
+        .collect();
+    Ok(Activity { max_connections: head.get(0), started_at: head.get(1), signed_in_as: head.get(2), sessions })
+}
+
+/// Extensions, largest tables and counts of the database this connection is on.
+pub async fn db_extras(c: &Client) -> Result<DbExtras, CatalogError> {
     let extensions = c
-        .query("select extname, extversion from pg_extension order by extname", &[])
+        .query(
+            "select e.extname, e.extversion, n.nspname, coalesce(a.comment, '')
+             from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+             left join pg_available_extensions a on a.name = e.extname order by e.extname",
+            &[],
+        )
         .await?
         .iter()
-        .map(|r| ExtensionInfo { name: r.get(0), version: r.get(1) })
+        .map(|r| ExtensionInfo { name: r.get(0), version: r.get(1), schema: r.get(2), description: r.get(3) })
         .collect();
-    Ok(ServerObjects { roles, extensions })
+    let tables = "from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'";
+    let largest = c
+        .query(
+            &format!("select n.nspname, c.relname, greatest(c.reltuples, 0)::bigint, pg_total_relation_size(c.oid) {tables} order by 4 desc limit 5"),
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| LargeTable { schema: r.get(0), name: r.get(1), rows: r.get(2), size_bytes: r.get(3) })
+        .collect();
+    let totals = c.query_one(&format!("select count(*), coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint {tables}"), &[]).await?;
+    let connections: i64 = c.query_one("select count(*) from pg_stat_activity where datname = current_database()", &[]).await?.get(0);
+    Ok(DbExtras { extensions, largest, table_count: totals.get(0), total_rows: totals.get(1), connections })
 }
 
 pub async fn schemas(c: &Client) -> Result<Vec<SchemaInfo>, CatalogError> {
