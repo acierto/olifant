@@ -142,6 +142,14 @@ impl AppView {
         store: ProfileStore,
     ) -> Self {
         let handle = engine.handle();
+        if crate::settings::load_dark() {
+            gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, Some(window), cx);
+        }
+        {
+            let t = gpui_kit::component::Theme::global_mut(cx);
+            t.font_family = theme::SANS.into();
+            t.mono_font_family = theme::MONO.into();
+        }
         let quick = input(window, cx, "Find an object (fuzzy)", "");
         let password_input = cx.new(|cx| InputState::new(window, cx).placeholder("Password").masked(true));
         let profile_filter = input(window, cx, "Filter connections", "");
@@ -178,7 +186,7 @@ impl AppView {
             _engine: engine,
             handle,
             store,
-            pal: theme::light(),
+            pal: if crate::settings::load_dark() { theme::dark() } else { theme::light() },
             screen: Screen::Home,
             banner: None,
             focus: cx.focus_handle(),
@@ -284,6 +292,7 @@ impl AppView {
     /// Switches the palette and the toolkit's own theme, so the editor and inputs follow.
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pal = if self.pal.dark { theme::light() } else { theme::dark() };
+        crate::settings::save_dark(self.pal.dark);
         let mode = if self.pal.dark { gpui_kit::component::ThemeMode::Dark } else { gpui_kit::component::ThemeMode::Light };
         gpui_kit::component::Theme::change(mode, Some(window), cx);
     }
@@ -845,7 +854,8 @@ impl Render for AppView {
             .flex_col()
             .bg(p.bg)
             .text_color(p.text)
-            .text_sm()
+            .font_family(theme::SANS)
+            .text_size(px(13.))
             // A production connection carries an amber bar across the whole window.
             .when(production, |d| {
                 d.child(
@@ -1041,7 +1051,7 @@ impl AppView {
                             .child(
                                 div()
                                     .text_size(px(12.))
-                                    .font_family("Menlo")
+                                    .font_family(crate::theme::MONO)
                                     .text_color(p.t2)
                                     .overflow_hidden()
                                     .whitespace_nowrap()
@@ -1175,7 +1185,7 @@ impl AppView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(div().font_family("Menlo").text_size(px(12.)).overflow_hidden().whitespace_nowrap().child(first))
+                            .child(div().font_family(crate::theme::MONO).text_size(px(12.)).overflow_hidden().whitespace_nowrap().child(first))
                             .child(div().text_size(px(12.)).text_color(p.t2).child(format!("{} · {}", e.profile_name, ago(now, e.at)))),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1665,7 +1675,7 @@ impl AppView {
                                         .text_color(p.t3)
                                         .text_size(px(11.))
                                         .overflow_hidden()
-                                        .when(mono_detail, |d| d.font_family("Menlo"))
+                                        .when(mono_detail, |d| d.font_family(crate::theme::MONO))
                                         .child(t),
                                 )
                             })
@@ -1989,7 +1999,7 @@ impl AppView {
         if !matches!(node.kind, NodeKind::Server | NodeKind::Database | NodeKind::Schema | NodeKind::Group(_))
             && let Some(t) = &node.detail
         {
-            page = page.child(div().font_family("Menlo").text_size(px(12.)).text_color(p.t2).child(t.clone()));
+            page = page.child(div().font_family(crate::theme::MONO).text_size(px(12.)).text_color(p.t2).child(t.clone()));
         }
         if let Load::Failed(m) = &node.load {
             page = page.child(div().p_2().rounded_md().bg(p.amber_bg).text_color(p.red).child(m.clone()));
@@ -2156,7 +2166,7 @@ impl AppView {
                 let key = item.key.clone();
                 let leaf_group = matches!(item.kind, NodeKind::Leaf) && matches!(gk, GroupKind::Roles | GroupKind::Extensions);
                 let (iname, itone) = if leaf_group { ico(NodeKind::Group(*gk)) } else { (iname, itone) };
-                let text = |t: String, mono: bool| div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().when(mono, |d| d.font_family("Menlo")).text_size(px(12.)).text_color(p.t2).child(t);
+                let text = |t: String, mono: bool| div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().when(mono, |d| d.font_family(crate::theme::MONO)).text_size(px(12.)).text_color(p.t2).child(t);
                 let bar = |size: Option<i64>| {
                     let cell = div().flex_1().min_w_0().flex().items_center().gap(px(10.));
                     match size {

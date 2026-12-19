@@ -228,7 +228,7 @@ impl AppView {
                     .size_full()
                     .overflow_scroll()
                     .p_3()
-                    .font_family("Menlo")
+                    .font_family(crate::theme::MONO)
                     .text_xs()
                     .children(text.lines().map(|l| div().whitespace_nowrap().child(l.to_string()).into_any_element()).collect::<Vec<_>>())
                     .into_any_element()
@@ -320,7 +320,7 @@ impl AppView {
                     )
                     .when(analyzed, |d| {
                         d.child(
-                            div().w(px(110.)).flex_none().px(px(12.)).flex().justify_end().font_family("Menlo").text_size(px(12.)).child(
+                            div().w(px(110.)).flex_none().px(px(12.)).flex().justify_end().font_family(crate::theme::MONO).text_size(px(12.)).child(
                                 n.self_ms.map(ms).unwrap_or_else(|| "—".into()),
                             ),
                         )
@@ -341,7 +341,7 @@ impl AppView {
                         )
                     })
                     .child(
-                        div().w(px(100.)).flex_none().px(px(12.)).flex().justify_end().font_family("Menlo").text_size(px(12.)).child(
+                        div().w(px(100.)).flex_none().px(px(12.)).flex().justify_end().font_family(crate::theme::MONO).text_size(px(12.)).child(
                             n.actual_rows.map(count).unwrap_or_else(|| count(n.plan_rows)),
                         ),
                     )
@@ -353,7 +353,7 @@ impl AppView {
                                 .px(px(12.))
                                 .flex()
                                 .justify_end()
-                                .font_family("Menlo")
+                                .font_family(crate::theme::MONO)
                                 .text_size(px(12.))
                                 .text_color(if off { p.amber } else { p.t2 })
                                 .child(count(n.plan_rows)),
@@ -381,7 +381,7 @@ impl AppView {
             .gap(px(6.));
         match detail_node {
             Some(n) => {
-                detail = detail.child(div().font_family("Menlo").font_weight(FontWeight::SEMIBOLD).child(node_title(&n)));
+                detail = detail.child(div().font_family(crate::theme::MONO).font_weight(FontWeight::SEMIBOLD).child(node_title(&n)));
                 for w in &n.warnings {
                     detail = detail.child(
                         div()
@@ -425,5 +425,5 @@ fn detail_row(p: Palette, k: &str, v: String) -> Div {
         .gap(px(12.))
         .text_size(px(12.))
         .child(div().w(px(110.)).flex_none().text_color(p.t2).child(k.to_string()))
-        .child(div().flex_1().min_w_0().font_family("Menlo").child(v))
+        .child(div().flex_1().min_w_0().font_family(crate::theme::MONO).child(v))
 }

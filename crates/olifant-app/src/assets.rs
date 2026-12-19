@@ -64,3 +64,17 @@ pub fn logo(dim: f32) -> impl gpui_kit::IntoElement {
     use gpui_kit::*;
     img("icons/olifant-logo.svg").size(px(dim)).flex_none()
 }
+
+/// Inter (interface) and JetBrains Mono (SQL, identifiers, data), both SIL OFL, bundled with the app.
+pub fn fonts() -> Vec<Cow<'static, [u8]>> {
+    vec![
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-400.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-500.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-600.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf") as &[u8]),
+        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Italic.ttf") as &[u8]),
+    ]
+}

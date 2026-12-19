@@ -197,7 +197,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.))
-                            .font_family("Menlo")
+                            .font_family(crate::theme::MONO)
                             .text_color(match type_tone(&ty) {
                                 1 => p.c_num,
                                 2 => p.c_date,
@@ -231,7 +231,7 @@ impl AppView {
                         } else {
                             p.bg
                         };
-                        let mut r = div().h(px(ROW_H)).w(px(total_w)).flex().flex_none().bg(bg).border_b_1().border_color(p.line2).font_family("Menlo").text_size(px(12.)).child(
+                        let mut r = div().h(px(ROW_H)).w(px(total_w)).flex().flex_none().bg(bg).border_b_1().border_color(p.line2).font_family(crate::theme::MONO).text_size(px(12.)).child(
                             div()
                                 .w(px(50.))
                                 .flex_none()
@@ -441,7 +441,7 @@ impl AppView {
                         .overflow_y_scroll()
                         .px_3()
                         .pb_2()
-                        .font_family("Menlo")
+                        .font_family(crate::theme::MONO)
                         .text_xs()
                         .child(text),
                 ),

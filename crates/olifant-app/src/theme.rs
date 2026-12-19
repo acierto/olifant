@@ -2,6 +2,10 @@
 
 use gpui_kit::{Rgba, rgb, rgba};
 
+/// Font families (bundled in `assets/fonts`).
+pub const SANS: &str = "Inter";
+pub const MONO: &str = "JetBrains Mono";
+
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
@@ -36,6 +40,12 @@ pub struct Palette {
     pub c_date: Rgba,
     /// The connection colour strip and dot (the design's `--k-teal`).
     pub teal: Rgba,
+    /// Behind dialogs and the search palette.
+    pub scrim: Rgba,
+    /// Dialog and menu shadow colour.
+    pub shadow: Rgba,
+    /// The five connection colours: teal, blue, violet, amber, red.
+    pub conn: [Rgba; 5],
 }
 
 pub fn light() -> Palette {
@@ -68,6 +78,9 @@ pub fn light() -> Palette {
         c_num: rgb(0x1D4ED8),
         c_date: rgb(0x0F766E),
         teal: rgb(0x0E9F6E),
+        scrim: rgba(0x14182861),
+        shadow: rgba(0x14182838),
+        conn: [rgb(0x0E9F6E), rgb(0x2563EB), rgb(0x7C3AED), rgb(0xD97706), rgb(0xDC2626)],
     }
 }
 
@@ -101,5 +114,8 @@ pub fn dark() -> Palette {
         c_num: rgb(0x8AB8FF),
         c_date: rgb(0x5EEAD4),
         teal: rgb(0x34D399),
+        scrim: rgba(0x0000008C),
+        shadow: rgba(0x0000008C),
+        conn: [rgb(0x34D399), rgb(0x6AA7FF), rgb(0xA78BFA), rgb(0xFBBF24), rgb(0xF87171)],
     }
 }

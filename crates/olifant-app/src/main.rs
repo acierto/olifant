@@ -13,6 +13,7 @@ fn main() {
 
     gpui_kit::application().with_assets(olifant_app::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
+        cx.text_system().add_fonts(olifant_app::assets::fonts()).expect("bundled fonts");
         let (engine, events, store) = parts.take().unwrap();
         let opts = WindowOptions {
             titlebar: Some(TitlebarOptions { title: Some("Olifant".into()), ..Default::default() }),

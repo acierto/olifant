@@ -644,7 +644,7 @@ impl AppView {
         }
         let _ = production;
         if !preview_lines.is_empty() {
-            let mut pv = div().id(("preview-box", id as usize)).max_h(px(150.)).overflow_y_scroll().px_3().py_1().bg(p.panel).border_b_1().border_color(p.line).font_family("Menlo").text_xs();
+            let mut pv = div().id(("preview-box", id as usize)).max_h(px(150.)).overflow_y_scroll().px_3().py_1().bg(p.panel).border_b_1().border_color(p.line).font_family(crate::theme::MONO).text_xs();
             for l in preview_lines {
                 pv = pv.child(div().py_1().child(format!("{l};")));
             }

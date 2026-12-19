@@ -4,6 +4,7 @@
 extern crate gpui_kit as gpui;
 
 pub mod form;
+pub mod settings;
 pub mod theme;
 pub mod tree;
 pub mod view;

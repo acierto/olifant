@@ -616,7 +616,7 @@ impl AppView {
                     .rounded_sm()
                     .when(line.kind == OutKind::Error, |d| d.bg(p.amber_bg))
                     .child(div().text_color(colour).font_weight(FontWeight::SEMIBOLD).child(line.text.clone()))
-                    .when_some(line.detail.clone(), |d, t| d.child(div().text_xs().text_color(p.t2).font_family("Menlo").child(t))),
+                    .when_some(line.detail.clone(), |d, t| d.child(div().text_xs().text_color(p.t2).font_family(crate::theme::MONO).child(t))),
             );
         }
         list.into_any_element()
@@ -648,7 +648,7 @@ impl AppView {
                     .py_1()
                     .cursor_pointer()
                     .hover(|d| d.bg(p.raised))
-                    .child(div().font_family("Menlo").text_xs().text_color(if e.ok { p.text } else { p.red }).child(first))
+                    .child(div().font_family(crate::theme::MONO).text_xs().text_color(if e.ok { p.text } else { p.red }).child(first))
                     .child(div().text_xs().text_color(p.t3).child(detail))
                     .on_click(cx.listener(move |this, _, window, cx| this.use_history_entry(id, sql.clone(), window, cx))),
             );
