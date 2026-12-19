@@ -115,6 +115,9 @@ pub struct AppView {
     password_input: Entity<InputState>,
     /// The connection list filter on the start page.
     profile_filter: Entity<InputState>,
+    /// Inline rename of the connection in the tree, and its right-click menu position.
+    rename: Option<Entity<InputState>>,
+    tree_menu: Option<Point<Pixels>>,
     /// Overview filter chip: the schema key and the kind of object shown.
     ov_filter: Option<(String, GroupKind)>,
     /// Latest console history, for "Used … ago" and "Jump back in" on the start page.
@@ -185,6 +188,8 @@ impl AppView {
             quick_hits: vec![],
             password_input,
             profile_filter,
+            rename: None,
+            tree_menu: None,
             ov_filter: None,
             recent: load_recent(),
             grid_focus: cx.focus_handle(),
@@ -434,6 +439,51 @@ impl AppView {
         cx.notify();
     }
 
+    /// Start renaming the connection in place.
+    fn begin_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = (match &self.screen {
+            Screen::Connected(c) => Some(c.profile.name.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        let state = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        cx.subscribe_in(&state, window, |this, _, ev: &gpui_kit::component::input::InputEvent, window, cx| {
+            if matches!(ev, gpui_kit::component::input::InputEvent::PressEnter { .. }) {
+                this.commit_rename(window, cx);
+            }
+        })
+        .detach();
+        state.update(cx, |s, cx| s.focus(window, cx));
+        self.rename = Some(state);
+        self.tree_menu = None;
+        cx.notify();
+    }
+
+    fn commit_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.rename.take() else { return };
+        let name = state.read(cx).value().trim().to_string();
+        window.focus(&self.focus, cx);
+        let Screen::Connected(c) = &self.screen else { return };
+        if name.is_empty() || name == c.profile.name {
+            cx.notify();
+            return;
+        }
+        let mut profile = c.profile.clone();
+        profile.name = name.clone();
+        match self.store.update(profile.clone(), None) {
+            Ok(()) => {
+                if let Some(c) = self.connected_mut() {
+                    c.profile.name = name.clone();
+                    c.tree.set_server_label(&name);
+                }
+                self.banner = None;
+            }
+            Err(e) => self.banner = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+
     fn tree_click(&mut self, key: &str, cx: &mut Context<Self>) {
         let reqs = match self.connected_mut() {
             Some(c) => {
@@ -549,6 +599,17 @@ impl AppView {
         }
         if m.secondary(cx) && key == "t" {
             self.open_console_tab(None, window, cx);
+            return;
+        }
+        if key == "escape" && (self.rename.is_some() || self.tree_menu.is_some()) {
+            self.rename = None;
+            self.tree_menu = None;
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
+        if key == "f2" && matches!(self.screen, Screen::Connected(_)) {
+            self.begin_rename(window, cx);
             return;
         }
         if key == "escape" && self.quick_open {
@@ -1553,6 +1614,7 @@ impl AppView {
                             _ => true,
                         });
                         let mono_detail = matches!(r.kind, NodeKind::Leaf);
+                        let is_server = matches!(r.kind, NodeKind::Server);
                         div()
                             .id(ix)
                             .h(px(26.))
@@ -1570,12 +1632,27 @@ impl AppView {
                                 d.child(crate::assets::icon(if r.expanded { "chev-d" } else { "chev-r" }, 12.).text_color(p.t3))
                             }))
                             .when_some(kind_icon, |d, (name, color)| d.child(crate::assets::icon(name, 14.).text_color(color)))
-                            .child(
-                                div()
+                            .child(match (&this.rename, r.kind) {
+                                (Some(state), NodeKind::Server) => div()
+                                    .w(px(210.))
+                                    .flex_none()
+                                    .h(px(24.))
+                                    .overflow_hidden()
+                                    .flex()
+                                    .items_center()
+                                    .px(px(4.))
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(p.accent)
+                                    .bg(p.bg)
+                                    .child(Input::new(state).appearance(false).cleanable(false))
+                                    .into_any_element(),
+                                _ => div()
                                     .text_color(kind_color)
                                     .when(matches!(r.kind, NodeKind::Server), |d| d.font_weight(FontWeight::SEMIBOLD))
-                                    .child(r.label.clone()),
-                            )
+                                    .child(r.label.clone())
+                                    .into_any_element(),
+                            })
                             .child(div().flex_1())
                             .when_some(detail, |d, t| {
                                 d.child(
@@ -1588,10 +1665,26 @@ impl AppView {
                                 )
                             })
                             .when_some(status, |d, (t, c)| d.child(div().text_color(c).text_xs().child(t)))
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                                if is_server && ev.click_count() >= 2 {
+                                    this.begin_rename(window, cx);
+                                    return;
+                                }
+                                if this.rename.is_some() {
+                                    return;
+                                }
                                 this.tree_click(&key, cx);
                                 window.focus(&this.focus, cx);
                             }))
+                            .when(is_server, |d| {
+                                d.on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                        this.tree_menu = Some(ev.position);
+                                        cx.notify();
+                                    }),
+                                )
+                            })
                     })
                     .collect::<Vec<_>>()
             }),
@@ -1644,6 +1737,43 @@ impl AppView {
                 }))
         });
 
+        let menu = self.tree_menu.map(|pos| {
+            div()
+                .id("tree-menu")
+                .absolute()
+                .left(pos.x)
+                .top(pos.y)
+                .w(px(160.))
+                .p_1()
+                .rounded_md()
+                .border_1()
+                .border_color(p.line)
+                .bg(p.bg)
+                .shadow_md()
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.tree_menu = None;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .id("menu-rename")
+                        .h(px(28.))
+                        .px_2()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .hover(|d| d.bg(p.raised))
+                        .child(crate::assets::icon("pencil", 14.).text_color(p.t2))
+                        .child("Rename")
+                        .child(div().flex_1())
+                        .child(div().text_size(px(11.)).text_color(p.t3).child("F2"))
+                        .on_click(cx.listener(|this, _, window, cx| this.begin_rename(window, cx))),
+                )
+        });
+
         div()
             .size_full()
             .relative()
@@ -1677,6 +1807,7 @@ impl AppView {
             )
             .child(status_bar)
             .children(overlay)
+            .children(menu)
     }
 
     /// Which result of a tab the grid keys act on.

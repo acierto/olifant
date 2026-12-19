@@ -353,6 +353,11 @@ impl Tree {
         dbs.into_iter().map(|db| Request::Schemas { db, refresh: false }).collect()
     }
 
+    /// The server row shows the connection's name; renaming changes only this label.
+    pub fn set_server_label(&mut self, label: &str) {
+        self.root.label = label.to_string();
+    }
+
     pub fn select(&mut self, key: &str) {
         if self.find(key).is_some() {
             self.selected = Some(key.to_string());
