@@ -29,6 +29,8 @@ Built: tokens and bundled Inter / JetBrains Mono, shared components, shell (titl
 
 Deviations: Overview "Details" for functions shows the argument list (the catalog has no return type yet); "Jump back in" reopens consoles with their saved statement, not the unsaved editor text.
 
+Start page follows the later split design (hero panel, feature card, "Other connections", "Add a connection"); the Online chip is a TCP connect probe of direct connections, Cloud SQL shows "Not checked".
+
 Not built, because the spec marks them "not designed yet" (needs a decision): connection failure display, Read-only and Production behaviour, open transaction on close, statement error display, large result paging, Explain on data-changing statements, creating objects, review wording for other statements, other plan findings.
 
 Still to verify by hand in both themes: dark screens other than the shell and start page, keyboard navigation of menus and palette, Test button result text, in-row delete confirm, narrow-window wrap, timestamp fraction dimming.
