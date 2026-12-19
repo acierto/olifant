@@ -439,7 +439,7 @@ impl AppView {
                 .bg(p.amber_bg)
                 .border_b_1()
                 .border_color(p.line)
-                .child(div().flex_1().text_color(p.amber).child(msg))
+                .child(div().flex_1().min_w_0().text_color(p.amber).child(msg))
                 .child(Button::new(("ban-ok", id as usize)).primary().label(ok_label).on_click(cx.listener(move |this, _, w, cx| ok(this, w, cx))))
                 .child(Button::new(("ban-no", id as usize)).label("Cancel").on_click(cx.listener(move |this, _, w, cx| no(this, w, cx))))
         };
@@ -461,7 +461,8 @@ impl AppView {
             )
         });
         let explain_banner = explain_confirm.map(|sql| {
-            let first = sql.lines().next().unwrap_or("").chars().take(60).collect::<String>();
+            let line = sql.lines().next().unwrap_or("");
+            let first = if line.chars().count() > 60 { format!("{}…", line.chars().take(60).collect::<String>()) } else { line.to_string() };
             let msg = format!(
                 "Explain analyze really runs \"{first}\" and rolls it back. Anything it does outside the transaction stays: sequence values, notifications, calls to other systems. Run it?"
             );

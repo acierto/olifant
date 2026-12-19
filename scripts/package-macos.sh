@@ -14,8 +14,8 @@ cp target/release/olifant "$APP/Contents/MacOS/olifant"
 ICONSET=$(mktemp -d)/Olifant.iconset
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-  rsvg-convert -w $s -h $s assets/icon.svg -o "$ICONSET/icon_${s}x${s}.png"
-  rsvg-convert -w $((s*2)) -h $((s*2)) assets/icon.svg -o "$ICONSET/icon_${s}x${s}@2x.png"
+  rsvg-convert -w $s -h $s assets/icon-macos.svg -o "$ICONSET/icon_${s}x${s}.png"
+  rsvg-convert -w $((s*2)) -h $((s*2)) assets/icon-macos.svg -o "$ICONSET/icon_${s}x${s}@2x.png"
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Olifant.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
