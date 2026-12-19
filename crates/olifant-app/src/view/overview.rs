@@ -6,21 +6,21 @@ use super::*;
 use crate::tree::{GroupKind, Node, NodeKind};
 use olifant_catalog::ObjectKind;
 
-struct Col {
+pub(super) struct Col {
     label: &'static str,
     /// Fixed width; 0 shares the spare width.
     w: f32,
     right: bool,
 }
 
-const fn col(label: &'static str, w: f32, right: bool) -> Col {
+pub(super) const fn col(label: &'static str, w: f32, right: bool) -> Col {
     Col { label, w, right }
 }
 
 /// One table row: cells plus the tree key a click opens and the menu acts on.
-struct TRow {
-    key: Option<String>,
-    cells: Vec<AnyElement>,
+pub(super) struct TRow {
+    pub key: Option<String>,
+    pub cells: Vec<AnyElement>,
 }
 
 fn walk_objects<'a>(schema: &'a Node, out: &mut Vec<&'a Node>) {
@@ -90,7 +90,7 @@ impl AppView {
             .into_any_element()
     }
 
-    fn text_cell(&self, t: impl Into<String>, mono: bool, color: Option<Rgba>) -> AnyElement {
+    pub(super) fn text_cell(&self, t: impl Into<String>, mono: bool, color: Option<Rgba>) -> AnyElement {
         let p = self.pal;
         div()
             .overflow_hidden()
@@ -114,7 +114,7 @@ impl AppView {
     }
 
     /// A section: title with count over a table in a card.
-    fn section(&self, title: &str, count: usize, cols: Vec<Col>, rows: Vec<TRow>, empty: &str, cx: &mut Context<Self>) -> Div {
+    pub(super) fn section(&self, title: &str, count: usize, cols: Vec<Col>, rows: Vec<TRow>, empty: &str, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
         let mut head = div().h(px(28.)).flex().items_center().px(px(12.)).bg(p.panel).border_b_1().border_color(p.line).font_weight(FontWeight::MEDIUM);
         for c in &cols {

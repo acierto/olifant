@@ -2,7 +2,9 @@
 //! and editing with a guarded submit.
 
 use super::link::Link;
+use crate::structure::format_change;
 use super::tabs::TabKind;
+use super::ui::{self, Variant};
 use super::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use olifant_catalog::ObjectKind;
@@ -44,6 +46,8 @@ pub(super) struct TableTab {
     pub confirm_submit: bool,
     pub message: Option<String>,
     pub view: TableView,
+    pub ddl: Option<Result<String, String>>,
+    pub ddl_request: Option<RequestId>,
 }
 
 impl TableTab {
@@ -109,6 +113,8 @@ impl AppView {
                 confirm_submit: false,
                 message: None,
                 view: TableView::Data,
+                ddl: None,
+                ddl_request: None,
             })),
             cx,
         );
@@ -121,26 +127,20 @@ impl AppView {
             _ => None,
         };
         let Some(oid) = oid else { return };
-        if let Screen::Connected(c) = &mut self.screen {
-            for t in &mut c.tabs {
-                if let TabKind::Table(x) = &mut t.kind
-                    && x.oid == oid
-                {
-                    x.view = view;
-                }
-            }
+        let id = self.tabs().iter().find(|t| matches!(&t.kind, TabKind::Table(x) if x.oid == oid)).map(|t| t.id);
+        if let Some(id) = id {
+            self.select_view(id, view, cx);
         }
-        cx.notify();
     }
 
-    fn table_mut(&mut self, id: u64) -> Option<&mut TableTab> {
+    pub(super) fn table_mut(&mut self, id: u64) -> Option<&mut TableTab> {
         match &mut self.tab_mut(id)?.kind {
             TabKind::Table(t) => Some(t),
             _ => None,
         }
     }
 
-    fn table_ref(&self, id: u64) -> Option<&TableTab> {
+    pub(super) fn table_ref(&self, id: u64) -> Option<&TableTab> {
         match &self.tab(id)?.kind {
             TabKind::Table(t) => Some(t),
             _ => None,
@@ -504,110 +504,70 @@ impl AppView {
         };
         let kind_label = t.kind.label();
 
-        let (tdb, toid, tkind, tname) = (t.db.clone(), t.oid, t.kind, t.table.clone());
-        let tb = |this: &Self, key: &'static str, icon: Option<&str>, label: &str, disabled: bool| {
-            this.gbtn((key, id as usize), icon, label, GBtn::Ghost, disabled)
-        };
-        let guard = |b: Stateful<Div>, disabled: bool, f: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>, cx: &mut Context<Self>| {
-            if disabled { b } else { b.on_click(cx.listener(move |this, _, w, cx| f(this, w, cx))) }
-        };
-        let apply = guard(
-            self.gbtn(("apply", id as usize), None, "Apply", GBtn::Outline, !connected || running),
-            !connected || running,
-            Box::new(move |this, window, cx| this.reload_table(id, window, cx)),
-            cx,
-        );
-        let add = guard(tb(self, "add", Some("plus"), "Add row", editable.is_err()), editable.is_err(), Box::new(move |this, _, cx| this.add_row(id, cx)), cx);
-        let del = guard(
-            tb(self, "del", Some("trash"), "Delete row", editable.is_err()),
-            editable.is_err(),
-            Box::new(move |this, _, cx| {
-                let sel = this.table_ref(id).and_then(|t| t.link.grids.first()).and_then(|g| g.selected);
-                if let Some((r, _)) = sel {
-                    this.delete_row(id, r, cx);
-                }
-            }),
-            cx,
-        );
-        let set_null = guard(tb(self, "null", None, "Set NULL", editable.is_err()), editable.is_err(), Box::new(move |this, _, cx| this.set_selected_cell(id, NewValue::Null, cx)), cx);
-        let set_default = guard(tb(self, "dflt", None, "Set default", editable.is_err()), editable.is_err(), Box::new(move |this, _, cx| this.set_selected_cell(id, NewValue::Default, cx)), cx);
-        let preview = guard(
-            tb(self, "preview", None, if preview_open { "Hide SQL" } else { "Preview SQL" }, pending == 0),
-            pending == 0,
-            Box::new(move |this, _, cx| {
-                if let Some(t) = this.table_mut(id) {
-                    t.preview_open = !t.preview_open;
-                }
-                cx.notify();
-            }),
-            cx,
-        );
-        let revert = guard(tb(self, "revert", None, "Revert all", pending == 0), pending == 0, Box::new(move |this, _, cx| this.revert_all(id, cx)), cx);
-        let submit = guard(
-            self.gbtn(("submit", id as usize), None, &if pending == 0 { "Review and submit".to_string() } else { format!("Submit ({pending})") }, GBtn::Primary, pending == 0 || saving),
-            pending == 0 || saving,
-            Box::new(move |this, _, cx| this.submit_table(id, false, cx)),
-            cx,
-        );
-
-        let toolbar = div()
-            .h(px(42.))
-            .flex_none()
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .border_b_1()
-            .border_color(p.line2)
-            .child(
-                self.seg_box()
-                    .child(self.seg_item(("tv-data", id as usize), "Data", true))
-                    .child(self.seg_item(("tv-structure", id as usize), "Structure", false).on_click(cx.listener(|this, _, window, cx| {
-                        this.activate_tab(None, window, cx)
-                    })))
-                    .child(self.seg_item(("tv-ddl", id as usize), "DDL", false).on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_ddl_tab(tname.clone(), tdb.clone(), DdlTarget::Object { oid: toid, kind: tkind }, window, cx)
-                    }))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(9.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(p.line)
-                    .bg(p.bg)
-                    .child(crate::assets::icon("filter", 13.).text_color(p.t3))
-                    .child(div().flex_1().min_w_0().child(Input::new(&filter).appearance(false).cleanable(false))),
-            )
-            .child(apply)
-            .child(add)
-            .child(del)
-            .child(set_null)
-            .child(set_default)
-            .when(pending > 0, |d| {
-                d.child(
-                    div()
-                        .h(px(22.))
-                        .px(px(9.))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(p.amber_bg)
-                        .text_color(p.amber)
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(format!("{pending} edited")),
-                )
-            })
-            .child(preview)
-            .child(revert)
-            .child(submit);
+        let filter_active = !filter.read(cx).value().trim().is_empty();
+        let view = t_view(self, id);
+        let seg = ui::seg_track(&p)
+            .child(ui::seg_option(&p, ("tv-data", id as usize), "Data", view == TableView::Data).on_click(cx.listener(move |this, _, _, cx| this.select_view(id, TableView::Data, cx))))
+            .child(ui::seg_option(&p, ("tv-structure", id as usize), "Structure", view == TableView::Structure).on_click(cx.listener(move |this, _, _, cx| this.select_view(id, TableView::Structure, cx))))
+            .child(ui::seg_option(&p, ("tv-ddl", id as usize), "DDL", view == TableView::Ddl).on_click(cx.listener(move |this, _, _, cx| this.select_view(id, TableView::Ddl, cx))));
+        let mut toolbar = div().h(px(42.)).flex_none().px(px(10.)).flex().items_center().gap(px(6.)).border_b_1().border_color(p.line).child(seg);
+        if view == TableView::Data {
+            let can_edit = editable.is_ok();
+            let filter_box = div()
+                .flex_1()
+                .min_w(px(160.))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(9.))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(p.line)
+                .bg(p.bg)
+                .child(crate::assets::icon("filter", 13.).text_color(p.t3))
+                .child(div().flex_1().min_w_0().child(Input::new(&filter).appearance(false).cleanable(false)))
+                .when(!filter_active, |d| d.child(ui::kbd(&p, "Enter")))
+                .when(filter_active, |d| {
+                    d.child(
+                        ui::icon_button(&p, ("clear-filter", id as usize), "x", Some(p.t3)).size(px(20.)).on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(t) = this.table_ref(id) {
+                                let f = t.filter.clone();
+                                f.update(cx, |s, cx| s.set_value("", window, cx));
+                            }
+                            this.reload_table(id, window, cx);
+                        })),
+                    )
+                });
+            let add = ui::icon_button(&p, ("add", id as usize), "plus", Some(p.c_fn)).when(!can_edit, |b| b.opacity(0.4)).when(can_edit, |b| b.on_click(cx.listener(move |this, _, _, cx| this.add_row(id, cx))));
+            let del = ui::icon_button(&p, ("del", id as usize), "trash", Some(p.red)).when(!can_edit, |b| b.opacity(0.4)).when(can_edit, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| {
+                    let sel = this.table_ref(id).and_then(|t| t.link.grids.first()).and_then(|g| g.selected);
+                    if let Some((r, _)) = sel {
+                        this.delete_row(id, r, cx);
+                    }
+                }))
+            });
+            let set_null = ui::button(&p, ("null", id as usize), None, "Set NULL", Variant::Ghost, !can_edit).when(can_edit, |b| b.on_click(cx.listener(move |this, _, _, cx| this.set_selected_cell(id, NewValue::Null, cx))));
+            let counts: Vec<String> = [(edited, "edited"), (inserted, "new"), (deleted, "deleted")].iter().filter(|(n, _)| *n > 0).map(|(n, w)| format!("{n} {w}")).collect();
+            toolbar = toolbar.child(filter_box).child(add).child(del).child(set_null);
+            if pending > 0 {
+                toolbar = toolbar
+                    .child(ui::pill_amber(&p, &counts.join(" · ")))
+                    .child(ui::button(&p, ("revert", id as usize), None, "Revert", Variant::Ghost, false).on_click(cx.listener(move |this, _, _, cx| this.revert_all(id, cx))))
+                    .child(
+                        ui::button(&p, ("review", id as usize), None, "Review and submit", Variant::Primary, saving).on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(t) = this.table_mut(id) {
+                                t.preview_open = true;
+                            }
+                            cx.notify();
+                        })),
+                    );
+            }
+        } else if view == TableView::Ddl {
+            let (_, actions) = self.render_table_ddl(id, cx);
+            toolbar = toolbar.child(div().flex_1()).child(actions);
+        }
 
         let note = |text: String, colour: Rgba| div().px_3().py_1().bg(p.amber_bg).text_color(colour).border_b_1().border_color(p.line).child(text);
         let mut banners = div().flex().flex_col();
@@ -671,13 +631,42 @@ impl AppView {
             );
         }
         let _ = production;
-        if !preview_lines.is_empty() {
-            let mut pv = div().id(("preview-box", id as usize)).max_h(px(150.)).overflow_y_scroll().px_3().py_1().bg(p.panel).border_b_1().border_color(p.line).font_family(crate::theme::MONO).text_xs();
-            for l in preview_lines {
-                pv = pv.child(div().py_1().child(format!("{l};")));
+        let review = if preview_open && pending > 0 {
+            let title = format!("Review {pending} change{} to {}.{}", if pending == 1 { "" } else { "s" }, t_schema(self, id), t_name(self, id));
+            let mut stmts = div().flex().flex_col().gap(px(8.)).p(px(10.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).max_h(px(220.)).id(("review-box", id as usize)).overflow_y_scroll();
+            for l in &preview_lines {
+                stmts = stmts.child(div().flex().flex_col().children(ui::sql_lines(&p, &format_change(l))));
             }
-            banners = banners.child(pv);
-        }
+            Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .gap(px(20.))
+                    .p(px(14.))
+                    .bg(p.panel)
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(div().font_weight(FontWeight::SEMIBOLD).child(title)).child(stmts))
+                    .child(
+                        div()
+                            .w(px(240.))
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .child(div().text_color(p.t2).child("Runs in one transaction. If a row changed since you loaded it, nothing is saved."))
+                            .child(ui::button(&p, ("submit", id as usize), Some("check"), "Submit", Variant::Primary, saving).on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, false, cx))))
+                            .child(ui::button(&p, ("keep", id as usize), None, "Keep editing", Variant::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(t) = this.table_mut(id) {
+                                    t.preview_open = false;
+                                }
+                                cx.notify();
+                            }))),
+                    ),
+            )
+        } else {
+            None
+        };
 
         let body: AnyElement = if let Some(err) = open_error {
             div().p_6().text_color(p.red).child(format!("Could not open this table: {err}")).into_any_element()
@@ -726,15 +715,30 @@ impl AppView {
             .child(div().flex_1().child(format!("{}.{} · {} · double-click or Enter edits a cell; Delete marks a row", t_schema(self, id), t_name(self, id), kind_label)))
             .when(pending > 0, |d| d.child(div().text_color(p.amber).font_weight(FontWeight::SEMIBOLD).child(format!("{edited} edited · {inserted} new · {deleted} deleted"))));
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(toolbar)
-            .child(banners)
-            .child(div().flex_1().min_h_0().child(body))
-            .child(status)
+        match view {
+            TableView::Data => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(toolbar)
+                .child(banners)
+                .children(review)
+                .child(div().flex_1().min_h_0().child(body))
+                .child(status),
+            TableView::Structure => {
+                let structure = self.render_structure(id, cx);
+                div().size_full().flex().flex_col().child(toolbar).child(div().flex_1().min_h_0().child(structure))
+            }
+            TableView::Ddl => {
+                let (ddl, _) = self.render_table_ddl(id, cx);
+                div().size_full().flex().flex_col().child(toolbar).child(div().flex_1().min_h_0().child(ddl))
+            }
+        }
     }
+}
+
+fn t_view(v: &AppView, id: u64) -> TableView {
+    v.table_ref(id).map(|t| t.view).unwrap_or(TableView::Data)
 }
 
 fn t_schema(v: &AppView, id: u64) -> String {

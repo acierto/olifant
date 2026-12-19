@@ -14,6 +14,7 @@ mod conn_dialog;
 mod dialogs;
 mod menus;
 mod overview;
+mod table_views;
 mod palette;
 mod shell;
 
@@ -62,6 +63,7 @@ struct Connected {
     roles: Vec<olifant_catalog::RoleInfo>,
     activity: Option<olifant_catalog::Activity>,
     extras: std::collections::HashMap<String, olifant_catalog::DbExtras>,
+    details: std::collections::HashMap<(String, u32), std::sync::Arc<olifant_catalog::TableDetails>>,
     /// The result of the last action, shown in the status bar.
     status: String,
     profile: Profile,
@@ -244,6 +246,7 @@ impl AppView {
                     roles: vec![],
                     activity: None,
                     extras: Default::default(),
+                    details: Default::default(),
                     status: self.pending_status.take().unwrap_or_default(),
                     profile,
                     version: server_version,
@@ -317,6 +320,9 @@ impl AppView {
             }
             Event::TableDetails { database, oid, result, .. } => {
                 if let Some(c) = self.connected_mut() {
+                    if let Ok(d) = &result {
+                        c.details.insert((database.clone(), oid), d.clone());
+                    }
                     c.tree.set_table_details(&database, oid, result.as_deref().map_err(|e| e.clone()));
                 }
             }

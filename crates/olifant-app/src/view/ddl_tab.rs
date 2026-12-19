@@ -1,8 +1,10 @@
-//! DDL tabs: the definition of one object, read-only, with a way to move it into a console.
+//! DDL: the definition of one object, read-only, in mono with line numbers and syntax colours.
+//! Tables, views and the like show it as a view inside their own tab (see `table_views`); functions,
+//! procedures, sequences and types have no columns, so their tab shows only this.
 
 use super::tabs::TabKind;
+use super::ui::{self, Variant};
 use super::*;
-use gpui_kit::component::input::{Editor, EditorState};
 use olifant_catalog::ddl::DdlTarget;
 
 pub(super) enum DdlState {
@@ -16,8 +18,32 @@ pub(super) struct DdlTab {
     pub db: String,
     pub target: DdlTarget,
     pub request: RequestId,
-    pub editor: Entity<EditorState>,
+    pub text: String,
     pub state: DdlState,
+}
+
+/// The definition with a 40 px right-aligned line-number gutter and syntax colours.
+pub(super) fn ddl_body(p: &theme::Palette, id: impl Into<ElementId>, text: &str) -> AnyElement {
+    let lines: Vec<&str> = text.lines().collect();
+    let gutter = div()
+        .w(px(40.))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_end()
+        .pr(px(10.))
+        .font_family(theme::MONO)
+        .text_size(px(12.5))
+        .text_color(p.t3)
+        .children((1..=lines.len().max(1)).map(|n| div().h(px(22.)).flex().items_center().child(n.to_string())));
+    let code = div().flex().flex_col().pl(px(6.)).children(lines.iter().map(|l| ui::sql_line(p, l)));
+    div()
+        .id(id)
+        .size_full()
+        .overflow_scroll()
+        .py(px(10.))
+        .child(div().flex().child(gutter).child(code))
+        .into_any_element()
 }
 
 impl AppView {
@@ -38,73 +64,75 @@ impl AppView {
             self.activate_tab(Some(id), window, cx);
             return;
         }
-        let editor = cx.new(|cx| EditorState::new(window, cx).language("sql"));
-        self.add_tab(TabKind::Ddl(DdlTab { title, db, target, request, editor, state: DdlState::Loading }), cx);
+        self.add_tab(TabKind::Ddl(DdlTab { title, db, target, request, text: String::new(), state: DdlState::Loading }), cx);
     }
 
-    pub(super) fn on_ddl(&mut self, request: RequestId, result: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_ddl(&mut self, request: RequestId, result: Result<String, String>, _window: &mut Window, cx: &mut Context<Self>) {
         let Screen::Connected(c) = &mut self.screen else { return };
         for t in &mut c.tabs {
-            if let TabKind::Ddl(d) = &mut t.kind
-                && d.request == request
-            {
-                match &result {
+            match &mut t.kind {
+                TabKind::Ddl(d) if d.request == request => match &result {
                     Ok(text) => {
-                        let text = text.clone();
-                        d.editor.update(cx, |s, cx| s.set_value(text, window, cx));
+                        d.text = text.clone();
                         d.state = DdlState::Ready;
                     }
                     Err(e) => d.state = DdlState::Failed(e.clone()),
+                },
+                TabKind::Table(x) if x.ddl_request == Some(request) => {
+                    x.ddl_request = None;
+                    x.ddl = Some(result.clone());
                 }
+                _ => {}
             }
         }
         cx.notify();
     }
 
+    /// Copy and Open in console, shared by the DDL tab and the DDL view of a table tab.
+    pub(super) fn ddl_actions(&self, id: u64, text: String, ready: bool, cx: &mut Context<Self>) -> Div {
+        let p = self.pal;
+        let (t1, t2) = (text.clone(), text);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                ui::button(&p, ("ddl-copy", id as usize), Some("copy"), "Copy", Variant::Ghost, !ready)
+                    .when(ready, |b| b.on_click(cx.listener(move |_, _, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(t1.clone()))))),
+            )
+            .child(
+                ui::button(&p, ("ddl-console", id as usize), Some("term"), "Open in console", Variant::Outline, !ready)
+                    .when(ready, |b| b.on_click(cx.listener(move |this, _, window, cx| this.open_console_tab(Some(t2.clone()), window, cx)))),
+            )
+    }
+
     pub(super) fn render_ddl_tab(&mut self, id: u64, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
         let Some(Tab { kind: TabKind::Ddl(d), .. }) = self.tab(id) else { return div() };
-        let editor = d.editor.clone();
         let ready = matches!(d.state, DdlState::Ready);
         let failed = match &d.state {
             DdlState::Failed(e) => Some(e.clone()),
             _ => None,
         };
         let loading = matches!(d.state, DdlState::Loading);
-        let subtitle = format!("{} · read-only", d.title);
-        let (db, target, title) = (d.db.clone(), d.target.clone(), d.title.clone());
+        let text = d.text.clone();
         let toolbar = div()
-            .h(px(40.))
-            .px_3()
+            .h(px(42.))
+            .flex_none()
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(6.))
             .border_b_1()
             .border_color(p.line)
-            .child(Button::new(("ddl-console", id as usize)).primary().label("Open in console").disabled(!ready).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    let text = match this.tab(id) {
-                        Some(Tab { kind: TabKind::Ddl(d), .. }) => d.editor.read(cx).value().to_string(),
-                        _ => return,
-                    };
-                    this.open_console_tab(Some(text), window, cx);
-                },
-            )))
-            .child(Button::new(("ddl-copy", id as usize)).label("Copy").disabled(!ready).on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(Tab { kind: TabKind::Ddl(d), .. }) = this.tab(id) {
-                    let text = d.editor.read(cx).value().to_string();
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                }
-            })))
-            .child(Button::new(("ddl-reload", id as usize)).label("Reload").on_click(cx.listener(move |this, _, window, cx| {
-                this.open_ddl_tab(title.clone(), db.clone(), target.clone(), window, cx)
-            })))
+            .child(div().font_weight(FontWeight::MEDIUM).child(d.title.clone()))
+            .child(div().text_color(p.t3).child("definition, read-only"))
             .child(div().flex_1())
-            .child(div().text_xs().text_color(p.t3).child(subtitle));
+            .child(self.ddl_actions(id, text.clone(), ready, cx));
         let body: AnyElement = match failed {
             Some(e) => div().p_6().text_color(p.red).child(e).into_any_element(),
             None if loading => div().p_6().text_color(p.t3).child("Loading…").into_any_element(),
-            None => div().size_full().child(Editor::new(&editor).h_full().readonly(true).bordered(false)).into_any_element(),
+            None => ddl_body(&p, ("ddl-body", id as usize), &text),
         };
         div().size_full().flex().flex_col().child(toolbar).child(div().flex_1().min_h_0().child(body))
     }
