@@ -49,8 +49,8 @@ Source of truth: `docs/design/ui-implementation-spec.md` (section names below ma
 - [x] 7.1 `olifant-catalog::admin`: rename and drop statement builders with quoting, cascade and force; unit tests for every row of the spec's statement table
 - [ ] 7.2 Menu contents for every kind (Explorer, hover button, overview rows), Copy with status confirmation, Query in console, Show DDL, disabled signed-in role
 - [ ] 7.3 Rename dialog: live statement, quoting note, 63 character error, disabled states, Enter and Esc, server error in red
-- [ ] 7.4 Drop dialog: warning text per kind, checkbox rules, typed confirmation, live statement, danger button
-- [ ] 7.5 Run through the engine; the database in use goes through a second connection and the window continues or reconnects
+- [x] 7.4 Drop dialog: warning text per kind, checkbox rules, typed confirmation, live statement, danger button
+- [x] 7.5 Run through the engine; the database in use goes through a second connection and the window continues or reconnects
 - [ ] 7.6 After success: tree, tab labels, overviews, counts, History and status bar update; tabs of dropped items close; verify on the Postgres 18 fixture
 - [ ] 7.7 Replace the old connection-only rename with the same mechanism where it fits (F2 on a connection keeps working)
 
@@ -61,14 +61,14 @@ Source of truth: `docs/design/ui-implementation-spec.md` (section names below ma
 - [x] 8.3 Format: lowercase keywords, clauses on their own lines; unit test
 - [x] 8.4 Results strip with Result, Messages, History, summary, Copy and Export
 - [ ] 8.5 Result grid: header with typed labels, row numbers, type colours, dimmed timestamp fractions, empty states and four hints
-- [ ] 8.6 Messages and History views; History records submitted edits, renames and drops; click loads the statement
-- [ ] 8.7 Transactions: auto-commit default, manual opens on first statement, amber dot and status bar
+- [x] 8.6 Messages and History views; History records submitted edits, renames and drops; click loads the statement
+- [x] 8.7 Transactions: auto-commit default, manual opens on first statement, amber dot and status bar
 
 ## 9. Table tab
 
 - [x] 9.1 One tab per object with Data, Structure and DDL; DDL only for functions, procedures, sequences and types
 - [x] 9.2 Data toolbar: filter box with hint and clear, Add row, Delete, Set NULL, pending pill, Revert, Review and submit; filter operators per the spec
-- [ ] 9.3 Grid: three-step sort with arrow, select then edit, Enter and Esc, empty is NULL, marks (edited, new, deleted), identity key not editable, help line, unsaved dot
+- [x] 9.3 Grid: three-step sort with arrow, select then edit, Enter and Esc, empty is NULL, marks (edited, new, deleted), identity key not editable, help line, unsaved dot
 - [ ] 9.4 Review panel under the toolbar with formatted statements and the one-transaction note; Submit, Keep editing; status text and History entry
 - [ ] 9.5 Read-only banners (no key, view kinds) and the two empty states
 - [x] 9.6 Structure view: header, Columns, Indexes (no raw SQL), Checks
