@@ -67,7 +67,7 @@ Source of truth: `docs/design/ui-implementation-spec.md` (section names below ma
 ## 9. Table tab
 
 - [x] 9.1 One tab per object with Data, Structure and DDL; DDL only for functions, procedures, sequences and types
-- [ ] 9.2 Data toolbar: filter box with hint and clear, Add row, Delete, Set NULL, pending pill, Revert, Review and submit; filter operators per the spec
+- [x] 9.2 Data toolbar: filter box with hint and clear, Add row, Delete, Set NULL, pending pill, Revert, Review and submit; filter operators per the spec
 - [ ] 9.3 Grid: three-step sort with arrow, select then edit, Enter and Esc, empty is NULL, marks (edited, new, deleted), identity key not editable, help line, unsaved dot
 - [ ] 9.4 Review panel under the toolbar with formatted statements and the one-transaction note; Submit, Keep editing; status text and History entry
 - [ ] 9.5 Read-only banners (no key, view kinds) and the two empty states
@@ -90,7 +90,7 @@ Source of truth: `docs/design/ui-implementation-spec.md` (section names below ma
 
 ## 12. Search palette
 
-- [ ] 12.1 Palette panel with Objects and Commands sections, fuzzy matching, recent objects, empty message, keyboard control
+- [x] 12.1 Palette panel with Objects and Commands sections, fuzzy matching, recent objects, empty message, keyboard control
 - [ ] 12.2 Commands: New console, Explain, Switch theme, Connections, Disconnect with shortcuts
 
 ## 13. Shortcuts
