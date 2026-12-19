@@ -14,6 +14,8 @@ pub(super) struct CellDraw {
     pub null: bool,
     pub default: bool,
     pub numeric: bool,
+    /// 0 plain, 1 number, 2 date or time: the design colours them differently.
+    pub tone: u8,
     pub edited: bool,
     pub selected: bool,
     pub editor: Option<Entity<InputState>>,
@@ -26,7 +28,21 @@ pub(super) struct RowDraw {
     pub inserted: bool,
 }
 
-const ROW_H: f32 = 24.0;
+const ROW_H: f32 = 28.0;
+
+/// Colour class of a column type for the header label, as in the design.
+fn type_tone(ty: &str) -> u8 {
+    let t = ty.to_ascii_lowercase();
+    if t.starts_with("int") || t.starts_with("float") || t.starts_with("numeric") || t == "serial" || t == "bigserial" || t == "oid" {
+        1
+    } else if t.starts_with("timestamp") || t.starts_with("date") || t.starts_with("time") || t.starts_with("interval") {
+        2
+    } else if t.starts_with("text") || t.starts_with("varchar") || t.starts_with("char") || t == "bpchar" || t == "name" {
+        3
+    } else {
+        0
+    }
+}
 
 impl AppView {
     fn grid_ref(&self, tab: u64, gix: usize) -> Option<&Grid> {
@@ -91,6 +107,7 @@ impl AppView {
                     null: false,
                     default: false,
                     numeric: false,
+                    tone: 0,
                     edited: false,
                     selected,
                     editor,
@@ -98,6 +115,11 @@ impl AppView {
                 if loaded {
                     let v = &g.rows[ix][col];
                     cell.numeric = v.is_numeric();
+                    cell.tone = match v {
+                        Value::Int(_) | Value::Float(_) | Value::Numeric(_) => 1,
+                        Value::Date(_) | Value::Time(_) | Value::Timestamp(_) | Value::TimestampTz(_) => 2,
+                        _ => 0,
+                    };
                     match table.and_then(|t| t.changes.cell(ix as u64, col)) {
                         Some(olifant_edit::NewValue::Null) => {
                             cell.null = true;
@@ -150,8 +172,8 @@ impl AppView {
             _ => vec![None; headers.len()],
         };
 
-        let mut header = div().flex().h(px(ROW_H + 4.)).w(px(total_w)).flex_none().bg(p.raised).border_b_1().border_color(p.line);
-        header = header.child(div().w(px(50.)).flex_none());
+        let mut header = div().flex().h(px(ROW_H)).w(px(total_w)).flex_none().bg(p.panel).border_b_1().border_color(p.line);
+        header = header.child(div().w(px(50.)).flex_none().border_r_1().border_color(p.line2));
         for (i, ((name, ty), w)) in headers.into_iter().zip(widths.iter().copied()).enumerate() {
             let mark = match sort_marks[i] {
                 Some(true) => " ▲",
@@ -171,8 +193,20 @@ impl AppView {
                     .border_r_1()
                     .border_color(p.line2)
                     .when(sortable, |d| d.cursor_pointer().hover(|d| d.bg(p.line2)))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(format!("{name}{mark}")))
-                    .child(div().text_xs().text_color(p.t3).whitespace_nowrap().child(ty))
+                    .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(format!("{name}{mark}")))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_family("Menlo")
+                            .text_color(match type_tone(&ty) {
+                                1 => p.c_num,
+                                2 => p.c_date,
+                                3 => p.green,
+                                _ => p.t3,
+                            })
+                            .whitespace_nowrap()
+                            .child(ty),
+                    )
                     .when(sortable, |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| this.sort_by(tab, i, window, cx)))
                     }),
@@ -194,16 +228,16 @@ impl AppView {
                             p.amber_bg
                         } else if row.inserted {
                             p.green_bg
-                        } else if ix % 2 == 1 {
-                            p.panel
                         } else {
                             p.bg
                         };
-                        let mut r = div().h(px(ROW_H)).w(px(total_w)).flex().flex_none().bg(bg).child(
+                        let mut r = div().h(px(ROW_H)).w(px(total_w)).flex().flex_none().bg(bg).border_b_1().border_color(p.line2).font_family("Menlo").text_size(px(12.)).child(
                             div()
                                 .w(px(50.))
                                 .flex_none()
                                 .px_2()
+                                .border_r_1()
+                                .border_color(p.line2)
                                 .text_xs()
                                 .text_color(p.t3)
                                 .flex()
@@ -225,6 +259,11 @@ impl AppView {
                                 .border_r_1()
                                 .border_color(p.line2)
                                 .when(cell.numeric, |d| d.justify_end())
+                                .text_color(match cell.tone {
+                                    1 => p.c_num,
+                                    2 => p.c_date,
+                                    _ => p.text,
+                                })
                                 .when(cell.edited && !row.deleted, |d| d.bg(p.amber_bg))
                                 .when(cell.selected, |d| d.bg(p.sel).border_1().border_color(p.accent))
                                 .when(row.deleted, |d| d.text_color(p.red).line_through());

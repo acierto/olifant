@@ -476,53 +476,110 @@ impl AppView {
         };
         let kind_label = t.kind.label();
 
+        let (tdb, toid, tkind, tname) = (t.db.clone(), t.oid, t.kind, t.table.clone());
+        let tb = |this: &Self, key: &'static str, icon: Option<&str>, label: &str, disabled: bool| {
+            this.gbtn((key, id as usize), icon, label, GBtn::Ghost, disabled)
+        };
+        let guard = |b: Stateful<Div>, disabled: bool, f: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>, cx: &mut Context<Self>| {
+            if disabled { b } else { b.on_click(cx.listener(move |this, _, w, cx| f(this, w, cx))) }
+        };
+        let apply = guard(
+            self.gbtn(("apply", id as usize), None, "Apply", GBtn::Outline, !connected || running),
+            !connected || running,
+            Box::new(move |this, window, cx| this.reload_table(id, window, cx)),
+            cx,
+        );
+        let add = guard(tb(self, "add", Some("plus"), "Add row", editable.is_err()), editable.is_err(), Box::new(move |this, _, cx| this.add_row(id, cx)), cx);
+        let del = guard(
+            tb(self, "del", Some("trash"), "Delete row", editable.is_err()),
+            editable.is_err(),
+            Box::new(move |this, _, cx| {
+                let sel = this.table_ref(id).and_then(|t| t.link.grids.first()).and_then(|g| g.selected);
+                if let Some((r, _)) = sel {
+                    this.delete_row(id, r, cx);
+                }
+            }),
+            cx,
+        );
+        let set_null = guard(tb(self, "null", None, "Set NULL", editable.is_err()), editable.is_err(), Box::new(move |this, _, cx| this.set_selected_cell(id, NewValue::Null, cx)), cx);
+        let set_default = guard(tb(self, "dflt", None, "Set default", editable.is_err()), editable.is_err(), Box::new(move |this, _, cx| this.set_selected_cell(id, NewValue::Default, cx)), cx);
+        let preview = guard(
+            tb(self, "preview", None, if preview_open { "Hide SQL" } else { "Preview SQL" }, pending == 0),
+            pending == 0,
+            Box::new(move |this, _, cx| {
+                if let Some(t) = this.table_mut(id) {
+                    t.preview_open = !t.preview_open;
+                }
+                cx.notify();
+            }),
+            cx,
+        );
+        let revert = guard(tb(self, "revert", None, "Revert all", pending == 0), pending == 0, Box::new(move |this, _, cx| this.revert_all(id, cx)), cx);
+        let submit = guard(
+            self.gbtn(("submit", id as usize), None, &if pending == 0 { "Review and submit".to_string() } else { format!("Submit ({pending})") }, GBtn::Primary, pending == 0 || saving),
+            pending == 0 || saving,
+            Box::new(move |this, _, cx| this.submit_table(id, false, cx)),
+            cx,
+        );
+
         let toolbar = div()
-            .h(px(40.))
-            .px_3()
+            .h(px(42.))
+            .flex_none()
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(6.))
             .border_b_1()
-            .border_color(p.line)
-            .child(div().w(px(340.)).child(Input::new(&filter)))
-            .child(Button::new(("apply", id as usize)).primary().label("Apply").disabled(!connected || running).on_click(cx.listener(
-                move |this, _, window, cx| this.reload_table(id, window, cx),
-            )))
-            .child(div().w(px(1.)).h(px(20.)).bg(p.line))
-            .child(Button::new(("add", id as usize)).label("Add row").disabled(editable.is_err()).on_click(cx.listener(move |this, _, _, cx| this.add_row(id, cx))))
-            .child(Button::new(("del", id as usize)).label("Delete row").disabled(editable.is_err()).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let sel = this.table_ref(id).and_then(|t| t.link.grids.first()).and_then(|g| g.selected);
-                    if let Some((r, _)) = sel {
-                        this.delete_row(id, r, cx);
-                    }
-                },
-            )))
-            .child(Button::new(("null", id as usize)).label("Set NULL").disabled(editable.is_err()).on_click(cx.listener(
-                move |this, _, _, cx| this.set_selected_cell(id, NewValue::Null, cx),
-            )))
-            .child(Button::new(("dflt", id as usize)).label("Set default").disabled(editable.is_err()).on_click(cx.listener(
-                move |this, _, _, cx| this.set_selected_cell(id, NewValue::Default, cx),
-            )))
-            .child(div().flex_1())
-            .child(Button::new(("preview", id as usize)).label(if preview_open { "Hide SQL" } else { "Preview SQL" }).disabled(pending == 0).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if let Some(t) = this.table_mut(id) {
-                        t.preview_open = !t.preview_open;
-                    }
-                    cx.notify();
-                },
-            )))
-            .child(Button::new(("revert", id as usize)).label("Revert all").disabled(pending == 0).on_click(cx.listener(
-                move |this, _, _, cx| this.revert_all(id, cx),
-            )))
+            .border_color(p.line2)
             .child(
-                Button::new(("submit", id as usize))
-                    .primary()
-                    .label(if pending == 0 { "Submit".to_string() } else { format!("Submit ({pending})") })
-                    .disabled(pending == 0 || saving)
-                    .on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, false, cx))),
-            );
+                self.seg_box()
+                    .child(self.seg_item(("tv-data", id as usize), "Data", true))
+                    .child(self.seg_item(("tv-structure", id as usize), "Structure", false).on_click(cx.listener(|this, _, window, cx| {
+                        this.activate_tab(None, window, cx)
+                    })))
+                    .child(self.seg_item(("tv-ddl", id as usize), "DDL", false).on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_ddl_tab(tname.clone(), tdb.clone(), DdlTarget::Object { oid: toid, kind: tkind }, window, cx)
+                    }))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(9.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(p.bg)
+                    .child(crate::assets::icon("filter", 13.).text_color(p.t3))
+                    .child(div().flex_1().min_w_0().child(Input::new(&filter).appearance(false).cleanable(false))),
+            )
+            .child(apply)
+            .child(add)
+            .child(del)
+            .child(set_null)
+            .child(set_default)
+            .when(pending > 0, |d| {
+                d.child(
+                    div()
+                        .h(px(22.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .rounded_full()
+                        .bg(p.amber_bg)
+                        .text_color(p.amber)
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(format!("{pending} edited")),
+                )
+            })
+            .child(preview)
+            .child(revert)
+            .child(submit);
 
         let note = |text: String, colour: Rgba| div().px_3().py_1().bg(p.amber_bg).text_color(colour).border_b_1().border_color(p.line).child(text);
         let mut banners = div().flex().flex_col();
@@ -618,8 +675,8 @@ impl AppView {
             .items_center()
             .gap_3()
             .border_t_1()
-            .border_color(p.line)
-            .bg(p.panel)
+            .border_color(p.line2)
+            .bg(p.bg)
             .text_xs()
             .text_color(p.t2)
             .when_some(count_label, |d, l| d.child(div().font_weight(FontWeight::SEMIBOLD).child(l)))

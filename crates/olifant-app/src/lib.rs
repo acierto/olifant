@@ -7,3 +7,4 @@ pub mod form;
 pub mod theme;
 pub mod tree;
 pub mod view;
+pub mod assets;

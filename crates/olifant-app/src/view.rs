@@ -30,6 +30,13 @@ use tabs::{Tab, TabKind};
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GBtn {
+    Primary,
+    Outline,
+    Ghost,
+}
+
 struct FormInputs {
     name: Entity<InputState>,
     database: Entity<InputState>,
@@ -92,7 +99,7 @@ pub(crate) struct Drag {
 pub struct AppView {
     pub(crate) tree_w: f32,
     pub(crate) editor_h: f32,
-    pub(crate) plan_h: f32,
+    pub(crate) plan_w: f32,
     pub(crate) drag: Option<Drag>,
     _engine: Engine,
     handle: Handle,
@@ -148,9 +155,9 @@ impl AppView {
         .detach();
 
         let mut this = Self {
-            tree_w: 420.0,
+            tree_w: 267.0,
             editor_h: 230.0,
-            plan_h: 190.0,
+            plan_w: 260.0,
             drag: None,
             _engine: engine,
             handle,
@@ -253,6 +260,13 @@ impl AppView {
     }
 
     /// Debug builds only: open the next labelled node once it is visible.
+    /// Switches the palette and the toolkit's own theme, so the editor and inputs follow.
+    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pal = if self.pal.dark { theme::light() } else { theme::dark() };
+        let mode = if self.pal.dark { gpui_kit::component::ThemeMode::Dark } else { gpui_kit::component::ThemeMode::Light };
+        gpui_kit::component::Theme::change(mode, Some(window), cx);
+    }
+
     fn advance_dev_expand(&mut self) {
         let mut reqs = vec![];
         if let Screen::Connected(c) = &mut self.screen {
@@ -426,7 +440,7 @@ impl AppView {
                 let (from, start) = match kind {
                     Split::Tree => (f32::from(ev.position.x), this.tree_w),
                     Split::Editor => (f32::from(ev.position.y), this.editor_h),
-                    Split::PlanDetail => (f32::from(ev.position.y), this.plan_h),
+                    Split::PlanDetail => (f32::from(ev.position.x), this.plan_w),
                 };
                 this.drag = Some(Drag { kind, from, start });
                 cx.stop_propagation();
@@ -443,7 +457,7 @@ impl AppView {
         match d.kind {
             Split::Tree => self.tree_w = (d.start + f32::from(ev.position.x) - d.from).clamp(160.0, 900.0),
             Split::Editor => self.editor_h = (d.start + f32::from(ev.position.y) - d.from).clamp(60.0, 800.0),
-            Split::PlanDetail => self.plan_h = (d.start - (f32::from(ev.position.y) - d.from)).clamp(60.0, 700.0),
+            Split::PlanDetail => self.plan_w = (d.start - (f32::from(ev.position.x) - d.from)).clamp(180.0, 700.0),
         }
         cx.notify();
     }
@@ -551,6 +565,57 @@ impl AppView {
             .text_sm()
             .cursor_pointer()
             .child(label.to_string())
+    }
+
+    /// A toolbar button in the design's style: `primary` is the filled accent button,
+    /// `outline` has a border, otherwise it is a ghost button.
+    pub(crate) fn gbtn(&self, id: impl Into<ElementId>, icon: Option<&str>, label: &str, style: GBtn, disabled: bool) -> Stateful<Div> {
+        let p = self.pal;
+        let fg = match style {
+            GBtn::Primary => p.accent_fg,
+            _ => p.t2,
+        };
+        div()
+            .id(id)
+            .h(px(28.))
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if style == GBtn::Outline { p.line } else { rgba(0x00000000) })
+            .text_color(if style == GBtn::Outline { p.text } else { fg })
+            .when(style == GBtn::Primary, |d| d.bg(p.accent).font_weight(FontWeight::SEMIBOLD))
+            .when(disabled, |d| d.opacity(0.45))
+            .when(!disabled, |d| {
+                d.cursor_pointer().hover(|d| match style {
+                    GBtn::Primary => d.bg(p.accent),
+                    _ => d.bg(p.raised).text_color(p.text),
+                })
+            })
+            .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(if style == GBtn::Primary { p.accent_fg } else { p.t2 })))
+            .child(label.to_string())
+    }
+
+    /// The design's segmented control (Auto-commit | Manual, Data | Structure | DDL).
+    pub(crate) fn seg_item(&self, id: impl Into<ElementId>, label: &str, on: bool) -> Stateful<Div> {
+        let p = self.pal;
+        div()
+            .id(id)
+            .h(px(24.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(5.))
+            .cursor_pointer()
+            .text_color(if on { p.accent } else { p.t2 })
+            .when(on, |d| d.bg(p.bg).font_weight(FontWeight::MEDIUM).shadow_sm())
+            .child(label.to_string())
+    }
+
+    pub(crate) fn seg_box(&self) -> Div {
+        div().flex().items_center().p(px(2.)).rounded(px(7.)).bg(self.pal.raised)
     }
 
     fn badge(&self, text: &str) -> Div {
@@ -737,8 +802,8 @@ impl AppView {
                             .flex()
                             .gap_1()
                             .child(Button::new("theme").label(if p.dark { "Light" } else { "Dark" }).on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.pal = if this.pal.dark { theme::light() } else { theme::dark() };
+                                |this, _, window, cx| {
+                                    this.toggle_theme(window, cx);
                                     cx.notify();
                                 },
                             )))
@@ -1010,51 +1075,187 @@ impl AppView {
         let quick_open = self.quick_open;
         let hits = self.quick_hits.clone();
 
+        let strip = if profile.production { p.red } else { p.teal };
+        let ghost = |id: &'static str, label: String| {
+            div()
+                .id(id)
+                .h(px(28.))
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(6.))
+                .text_color(p.t2)
+                .cursor_pointer()
+                .hover(|d| d.bg(p.raised).text_color(p.text))
+                .when(!label.is_empty(), |d| d.child(label))
+        };
         let header = div()
-            .h(px(44.))
-            .px_3()
+            .h(px(43.))
+            .flex_none()
+            .px(px(12.))
             .flex()
             .items_center()
-            .gap_3()
+            .gap(px(10.))
             .border_b_1()
             .border_color(p.line)
             .bg(p.panel)
-            .child(div().font_weight(FontWeight::BOLD).child(profile.name.clone()))
-            .child(div().text_color(p.t3).child(format!("{} · PostgreSQL {}", mode_label(&profile), version)))
+            .child(
+                div()
+                    .size(px(26.))
+                    .rounded(px(7.))
+                    .bg(rgb(0x14171F))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::assets::icon("db", 15.).text_color(rgb(0xFFFFFF))),
+            )
+            .child(
+                div()
+                    .h(px(28.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(p.bg)
+                    .child(div().size(px(8.)).rounded_full().bg(p.teal))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(profile.name.clone()))
+                    .child(div().text_color(p.t3).child(profile.database.clone()))
+                    .child(crate::assets::icon("chev-d", 12.).text_color(p.t3)),
+            )
             .when(profile.production, |d| d.child(self.badge("PRODUCTION")))
             .when(profile.read_only, |d| d.child(div().text_xs().text_color(p.t3).child("read-only")))
             .child(div().flex_1())
-            .child(div().w(px(240.)).child(Input::new(&self.quick)))
-            .child(self.chip("sys", "System schemas", show_system).on_click(cx.listener(move |this, _, _, cx| {
-                let reqs = match this.connected_mut() {
-                    Some(c) => {
-                        let on = !c.tree.show_system;
-                        c.tree.set_show_system(on)
-                    }
-                    None => vec![],
-                };
-                this.dispatch(reqs);
-                cx.notify();
-            })))
-            .child(Button::new("new-console").primary().label("New console").on_click(cx.listener(|this, _, window, cx| {
-                this.open_console_tab(None, window, cx)
-            })))
-            .child(Button::new("refresh").label("Refresh").on_click(cx.listener(|this, _, _, cx| {
-                let reqs = match this.connected_mut() {
-                    Some(c) => match c.tree.selected.clone() {
-                        Some(k) => c.tree.refresh(&k),
-                        None => vec![],
-                    },
-                    None => vec![],
-                };
-                this.dispatch(reqs);
-                cx.notify();
-            })))
-            .child(Button::new("disconnect").label("Disconnect").on_click(cx.listener(|this, _, _, cx| this.disconnect(cx))))
-            .child(Button::new("theme2").label(if p.dark { "Light" } else { "Dark" }).on_click(cx.listener(|this, _, _, cx| {
-                this.pal = if this.pal.dark { theme::light() } else { theme::dark() };
-                cx.notify();
-            })));
+            .child(
+                div()
+                    .w(px(410.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(9.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(p.bg)
+                    .child(crate::assets::icon("search", 13.).text_color(p.t3))
+                    .child(div().flex_1().min_w_0().child(Input::new(&self.quick).appearance(false).cleanable(false)))
+                    .child(
+                        div()
+                            .px(px(5.))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(p.line)
+                            .text_size(px(11.))
+                            .text_color(p.t3)
+                            .child("⌘K"),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("sys")
+                    .h(px(28.))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .when(show_system, |d| d.bg(p.sel).text_color(p.accent))
+                    .when(!show_system, |d| d.text_color(p.t2))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.raised))
+                    .child("System schemas")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let reqs = match this.connected_mut() {
+                            Some(c) => {
+                                let on = !c.tree.show_system;
+                                c.tree.set_show_system(on)
+                            }
+                            None => vec![],
+                        };
+                        this.dispatch(reqs);
+                        cx.notify();
+                    })),
+            )
+            .child(ghost("disconnect", "Disconnect".into()).on_click(cx.listener(|this, _, _, cx| this.disconnect(cx))))
+            .child(
+                ghost("theme2", String::new())
+                    .child(crate::assets::icon(if p.dark { "sun" } else { "moon" }, 14.).text_color(p.t2))
+                    .child(if p.dark { "Light" } else { "Dark" })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_theme(window, cx);
+                        cx.notify();
+                    })),
+            );
+
+        let explorer_head = div()
+            .h(px(36.))
+            .flex_none()
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(p.t3).child("EXPLORER"))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("refresh")
+                    .size(px(26.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.raised))
+                    .child(crate::assets::icon("refresh", 14.).text_color(p.t2))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let reqs = match this.connected_mut() {
+                            Some(c) => match c.tree.selected.clone() {
+                                Some(k) => c.tree.refresh(&k),
+                                None => vec![],
+                            },
+                            None => vec![],
+                        };
+                        this.dispatch(reqs);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("new-console")
+                    .size(px(26.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.raised))
+                    .child(crate::assets::icon("plus", 14.).text_color(p.t2))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))),
+            );
+
+        let status_bar = div()
+            .h(px(24.))
+            .flex_none()
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .bg(if p.dark { p.green_bg } else { rgb(0xD6EAE4) })
+            .text_size(px(12.))
+            .text_color(p.t2)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(div().size(px(6.)).rounded_full().bg(p.teal))
+                    .child(format!("PostgreSQL {version}")),
+            )
+            .child(mode_label(&profile))
+            .child("Ready");
 
         let list = uniform_list(
             "tree",
@@ -1070,7 +1271,6 @@ impl AppView {
                     .map(|(ix, r)| {
                         let key = r.key.clone();
                         let is_sel = this.connected_selected().as_deref() == Some(r.key.as_str());
-                        let chevron = if !r.expandable { "  " } else if r.expanded { "▾ " } else { "▸ " };
                         let status = match &r.load {
                             Load::Loading => Some(("loading…".to_string(), p.t3)),
                             Load::Failed(m) => Some((m.clone(), p.red)),
@@ -1081,25 +1281,58 @@ impl AppView {
                             NodeKind::Object(_) | NodeKind::Schema | NodeKind::Database => p.text,
                             _ => p.t2,
                         };
+                        let kind_icon: Option<(&str, Rgba)> = match r.kind {
+                            NodeKind::Database => Some(("db", p.c_db)),
+                            NodeKind::Schema => Some(("schema", p.c_schema)),
+                            NodeKind::Object(k) => Some(match k {
+                                ObjectKind::Table | ObjectKind::PartitionedTable | ObjectKind::ForeignTable => ("table", p.c_table),
+                                ObjectKind::View | ObjectKind::MaterializedView => ("view", p.c_view),
+                                ObjectKind::Sequence => ("seq", p.c_seq),
+                                ObjectKind::Function | ObjectKind::Procedure => ("fn", p.c_fn),
+                                _ => ("type", p.c_type),
+                            }),
+                            _ => None,
+                        };
+                        // The design shows a kind label only where it adds something (`partitioned`).
+                        let detail = r.detail.clone().filter(|d| match r.kind {
+                            NodeKind::Object(k) => k != ObjectKind::Table && d != k.label() || d == "partitioned",
+                            _ => true,
+                        });
+                        let mono_detail = matches!(r.kind, NodeKind::Leaf);
                         div()
                             .id(ix)
-                            .h(px(24.))
-                            .pl(px(8. + 16. * r.depth as f32))
-                            .pr_2()
+                            .h(px(26.))
+                            .mx(px(6.))
+                            .pl(px(6. + 14. * r.depth as f32))
+                            .pr(px(8.))
+                            .rounded(px(5.))
                             .flex()
                             .items_center()
-                            .gap_1()
+                            .gap(px(6.))
                             .cursor_pointer()
                             .when(is_sel, |d| d.bg(p.sel))
                             .hover(|d| d.bg(p.raised))
-                            .child(div().text_color(p.t3).child(chevron))
+                            .child(div().w(px(14.)).flex_none().when(r.expandable, |d| {
+                                d.child(crate::assets::icon(if r.expanded { "chev-d" } else { "chev-r" }, 12.).text_color(p.t3))
+                            }))
+                            .when_some(kind_icon, |d, (name, color)| d.child(crate::assets::icon(name, 14.).text_color(color)))
                             .child(
                                 div()
                                     .text_color(kind_color)
-                                    .when(matches!(r.kind, NodeKind::Group(_) | NodeKind::Server), |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .when(matches!(r.kind, NodeKind::Server), |d| d.font_weight(FontWeight::SEMIBOLD))
                                     .child(r.label.clone()),
                             )
-                            .when_some(r.detail.clone(), |d, t| d.child(div().text_color(p.t3).text_xs().overflow_hidden().child(t)))
+                            .child(div().flex_1())
+                            .when_some(detail, |d, t| {
+                                d.child(
+                                    div()
+                                        .text_color(p.t3)
+                                        .text_size(px(11.))
+                                        .overflow_hidden()
+                                        .when(mono_detail, |d| d.font_family("Menlo"))
+                                        .child(t),
+                                )
+                            })
                             .when_some(status, |d, (t, c)| d.child(div().text_color(c).text_xs().child(t)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.tree_click(&key, cx);
@@ -1162,13 +1395,24 @@ impl AppView {
             .relative()
             .flex()
             .flex_col()
+            .child(div().h(px(3.)).flex_none().bg(strip))
             .child(header)
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(div().w(px(self.tree_w)).h_full().flex_none().bg(p.panel).child(list))
+                    .child(
+                        div()
+                            .w(px(self.tree_w))
+                            .h_full()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .bg(p.panel)
+                            .child(explorer_head)
+                            .child(div().flex_1().min_h_0().child(list)),
+                    )
                     .child(self.splitter("split-tree", Split::Tree, true, cx))
                     .child(
                         div().flex_1().h_full().min_w_0().flex().flex_col().child(tab_bar).child(match tab_body {
@@ -1177,6 +1421,7 @@ impl AppView {
                         }),
                     ),
             )
+            .child(status_bar)
             .children(overlay)
     }
 
@@ -1200,17 +1445,17 @@ impl AppView {
                 let (db, schema, name, oid) = (node.db.clone().unwrap_or_default(), node.schema.clone().unwrap_or_default(), node.label.clone(), node.oid.unwrap_or(0));
                 if matches!(kind, ObjectKind::Table | ObjectKind::PartitionedTable | ObjectKind::View | ObjectKind::MaterializedView | ObjectKind::ForeignTable) {
                     let (db2, schema2, name2) = (db.clone(), schema.clone(), name.clone());
-                    row = row.child(Button::new("act-open").primary().label("Open data").on_click(cx.listener(move |this, _, window, cx| {
+                    row = row.child(self.gbtn("act-open", None, "Open data", GBtn::Primary, false).on_click(cx.listener(move |this, _, window, cx| {
                         this.open_table_tab(db2.clone(), schema2.clone(), name2.clone(), oid, kind, window, cx)
                     })));
                     let (schema3, name3) = (schema.clone(), name.clone());
-                    row = row.child(Button::new("act-select").label("Query in console").on_click(cx.listener(move |this, _, window, cx| {
+                    row = row.child(self.gbtn("act-select", None, "Query in console", GBtn::Outline, false).on_click(cx.listener(move |this, _, window, cx| {
                         let q = |s: &str| format!("\"{}\"", s.replace('\"', "\"\""));
                         this.open_console_tab(Some(format!("select * from {}.{} limit 100;", q(&schema3), q(&name3))), window, cx)
                     })));
                 }
                 let title = name.clone();
-                row = row.child(Button::new("act-ddl").label("Show DDL").on_click(cx.listener(move |this, _, window, cx| {
+                row = row.child(self.gbtn("act-ddl", None, "Show DDL", GBtn::Outline, false).on_click(cx.listener(move |this, _, window, cx| {
                     this.open_ddl_tab(title.clone(), db.clone(), DdlTarget::Object { oid, kind }, window, cx)
                 })));
             }
@@ -1224,7 +1469,7 @@ impl AppView {
                         _ => None,
                     };
                     if let Some(t) = target {
-                        row = row.child(Button::new("act-leaf-ddl").label("Show DDL").on_click(cx.listener(move |this, _, window, cx| {
+                        row = row.child(self.gbtn("act-leaf-ddl", None, "Show DDL", GBtn::Outline, false).on_click(cx.listener(move |this, _, window, cx| {
                             this.open_ddl_tab(name.clone(), db.clone(), t.clone(), window, cx)
                         })));
                     }

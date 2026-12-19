@@ -31,15 +31,6 @@ impl Tab {
         }
     }
 
-    pub fn glyph(&self) -> &'static str {
-        match &self.kind {
-            TabKind::Console(_) => "›_",
-            TabKind::Table(_) => "▦",
-            TabKind::Ddl(_) => "{ }",
-            TabKind::Plan(_) => "⎇",
-        }
-    }
-
     pub fn link(&self) -> Option<&Link> {
         match &self.kind {
             TabKind::Console(c) => Some(&c.link),
@@ -243,24 +234,24 @@ impl AppView {
             Screen::Connected(c) => c.active_tab,
             _ => None,
         };
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .h(px(34.))
-            .border_b_1()
-            .border_color(p.line)
-            .bg(p.panel)
-            .gap_1()
-            .px_2();
-        bar = bar.child(
+        let mut bar = div().flex().items_center().h(px(35.)).flex_none().border_b_1().border_color(p.line).bg(p.panel);
+        // The design draws each tab with a right border and a 2px coloured line on top when active.
+        let tab_shell = |on: bool, color: Rgba| {
             div()
-                .id("tab-overview")
-                .px_3()
-                .py_1()
-                .rounded_md()
+                .relative()
+                .h_full()
+                .flex()
+                .items_center()
+                .border_r_1()
+                .border_color(p.line)
                 .cursor_pointer()
-                .text_color(if active.is_none() { p.accent } else { p.t2 })
-                .when(active.is_none(), |d| d.bg(p.sel))
+                .text_color(if on { p.text } else { p.t2 })
+                .when(on, |d| d.bg(p.bg).child(div().absolute().top_0().left_0().right_0().h(px(2.)).bg(color)))
+        };
+        bar = bar.child(
+            tab_shell(active.is_none(), p.accent)
+                .id("tab-overview")
+                .px(px(13.))
                 .child("Overview")
                 .on_click(cx.listener(|this, _, window, cx| this.activate_tab(None, window, cx))),
         );
@@ -269,34 +260,35 @@ impl AppView {
             let on = active == Some(id);
             let running = t.link().is_some_and(|l| l.running.is_some());
             let txn = t.link().is_some_and(|l| l.txn_state() != olifant_engine::TxnState::None);
+            let (icon, color) = match &t.kind {
+                TabKind::Console(_) => ("term", p.c_fn),
+                TabKind::Table(_) => ("table", p.c_table),
+                TabKind::Ddl(_) => ("schema", p.c_schema),
+                TabKind::Plan(_) => ("plan", p.c_view),
+            };
             bar = bar.child(
-                div()
+                tab_shell(on, color)
                     .id(("tab", id as usize))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .pl_2()
-                    .pr_1()
-                    .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .max_w(px(240.))
-                    .text_color(if on { p.accent } else { p.t2 })
-                    .when(on, |d| d.bg(p.sel))
-                    .hover(|d| d.bg(p.raised))
-                    .child(div().text_color(p.t3).text_xs().child(t.glyph()))
+                    .gap(px(7.))
+                    .pl(px(13.))
+                    .pr(px(4.))
+                    .max_w(px(260.))
+                    .child(crate::assets::icon(icon, 14.).text_color(color))
                     .child(div().overflow_hidden().whitespace_nowrap().child(t.title()))
-                    .when(t.has_unsaved(), |d| d.child(div().text_color(p.amber).child("●")))
-                    .when(txn, |d| d.child(div().text_color(p.amber).text_xs().child("TX")))
-                    .when(running, |d| d.child(div().text_color(p.green).text_xs().child("▶")))
+                    .when(t.has_unsaved(), |d| d.child(div().size(px(7.)).rounded_full().bg(p.amber)))
+                    .when(txn, |d| d.child(div().text_color(p.amber).text_xs().font_weight(FontWeight::BOLD).child("TX")))
+                    .when(running, |d| d.child(crate::assets::icon("play", 10.).text_color(p.green)))
                     .child(
                         div()
                             .id(("tab-x", id as usize))
-                            .px_1()
-                            .rounded_sm()
-                            .text_color(p.t3)
+                            .size(px(20.))
+                            .mr(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.))
                             .hover(|d| d.bg(p.raised))
-                            .child("×")
+                            .child(crate::assets::icon("x", 11.).text_color(p.t3))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.close_tab(id, window, cx);
@@ -308,13 +300,15 @@ impl AppView {
         bar.child(
             div()
                 .id("tab-new")
-                .px_2()
-                .py_1()
-                .rounded_md()
+                .size(px(28.))
+                .ml(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
                 .cursor_pointer()
-                .text_color(p.t2)
                 .hover(|d| d.bg(p.raised))
-                .child("+ Console")
+                .child(crate::assets::icon("plus", 14.).text_color(p.t2))
                 .on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))),
         )
     }

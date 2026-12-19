@@ -11,7 +11,7 @@ fn main() {
     let (engine, events) = Engine::start().expect("could not start the core runtime");
     let mut parts = Some((engine, events, store));
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(olifant_app::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         let (engine, events, store) = parts.take().unwrap();
         let opts = WindowOptions {

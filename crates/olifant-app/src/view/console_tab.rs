@@ -338,80 +338,81 @@ impl AppView {
         let editor_h = self.editor_h;
         let _ = window;
 
+        let lines = editor.read(cx).value().lines().count().max(1);
+        let tb_btn = |this: &Self, key: &'static str, icon: Option<&str>, label: &str, style: GBtn, disabled: bool| {
+            this.gbtn((key, id as usize), icon, label, style, disabled)
+        };
+        let run = tb_btn(self, "run", Some("play"), "Run", GBtn::Primary, !connected || running).child(
+            div().text_size(px(11.)).opacity(0.8).child("⌘↵"),
+        );
+        let run = if !connected || running { run } else { run.on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::Current, window, cx))) };
+        let run_all = tb_btn(self, "run-all", None, "Run all", GBtn::Ghost, !connected || running);
+        let run_all = if !connected || running { run_all } else { run_all.on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::All, window, cx))) };
+        let cancel = tb_btn(self, "cancel", None, "Cancel", GBtn::Ghost, !running);
+        let cancel = if running { cancel.text_color(p.red).on_click(cx.listener(move |this, _, _, cx| this.cancel_console(id, cx))) } else { cancel };
+        let explain = tb_btn(self, "explain", Some("plan"), "Explain", GBtn::Ghost, !connected || running);
+        let explain = if !connected || running { explain } else { explain.on_click(cx.listener(move |this, _, window, cx| this.explain_console(id, false, window, cx))) };
+        let analyze = tb_btn(self, "analyze", None, "Explain analyze", GBtn::Ghost, !connected || running);
+        let analyze = if !connected || running { analyze } else { analyze.on_click(cx.listener(move |this, _, window, cx| this.explain_console(id, true, window, cx))) };
+
         let toolbar = div()
             .h(px(40.))
-            .px_3()
+            .flex_none()
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(6.))
             .border_b_1()
             .border_color(p.line)
+            .child(run)
+            .child(run_all)
+            .child(cancel)
+            .child(explain)
+            .child(analyze)
+            .child(div().w(px(1.)).h(px(18.)).mx(px(4.)).bg(p.line))
             .child(
-                Button::new(("run", id as usize))
-                    .primary()
-                    .label("Run")
-                    .disabled(!connected || running)
-                    .on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::Current, window, cx))),
+                self.seg_box()
+                    .child(self.seg_item(("auto", id as usize), "Auto-commit", !manual).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
+                            this.handle.set_manual(console, false);
+                        }
+                        cx.notify();
+                    })))
+                    .child(self.seg_item(("manual", id as usize), "Manual", manual).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
+                            this.handle.set_manual(console, true);
+                        }
+                        cx.notify();
+                    }))),
             )
-            .child(
-                Button::new(("run-all", id as usize))
-                    .label("Run all")
-                    .disabled(!connected || running)
-                    .on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::All, window, cx))),
-            )
-            .child(
-                Button::new(("cancel", id as usize))
-                    .danger()
-                    .label("Cancel")
-                    .disabled(!running)
-                    .on_click(cx.listener(move |this, _, _, cx| this.cancel_console(id, cx))),
-            )
-            .child(div().w(px(1.)).h(px(20.)).bg(p.line))
-            .child(
-                Button::new(("explain", id as usize))
-                    .label("Explain")
-                    .disabled(!connected || running)
-                    .on_click(cx.listener(move |this, _, window, cx| this.explain_console(id, false, window, cx))),
-            )
-            .child(
-                Button::new(("analyze", id as usize))
-                    .label("Explain analyze")
-                    .disabled(!connected || running)
-                    .on_click(cx.listener(move |this, _, window, cx| this.explain_console(id, true, window, cx))),
-            )
-            .child(div().w(px(1.)).h(px(20.)).bg(p.line))
-            .child(self.chip(("auto", id as usize), "Auto-commit", !manual).on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
-                    this.handle.set_manual(console, false);
-                }
-                cx.notify();
-            })))
-            .child(self.chip(("manual", id as usize), "Manual", manual).on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
-                    this.handle.set_manual(console, true);
-                }
-                cx.notify();
-            })))
             .when(txn != TxnState::None, |d| {
                 d.child(
                     div()
-                        .px_2()
-                        .rounded_sm()
+                        .h(px(22.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(5.))
                         .bg(if txn == TxnState::Failed { p.red } else { p.amber_bg })
                         .text_color(if txn == TxnState::Failed { p.accent_fg } else { p.amber })
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .child(if txn == TxnState::Failed { "TRANSACTION FAILED" } else { "IN TRANSACTION" }),
                 )
-                .child(Button::new(("commit", id as usize)).label("Commit").disabled(txn == TxnState::Failed).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
-                            this.handle.commit(console);
-                        }
-                        cx.notify();
-                    }),
-                ))
-                .child(Button::new(("rollback", id as usize)).label("Rollback").on_click(cx.listener(move |this, _, _, cx| {
+                .child({
+                    let b = self.gbtn(("commit", id as usize), None, "Commit", GBtn::Outline, txn == TxnState::Failed);
+                    if txn == TxnState::Failed {
+                        b
+                    } else {
+                        b.on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
+                                this.handle.commit(console);
+                            }
+                            cx.notify();
+                        }))
+                    }
+                })
+                .child(self.gbtn(("rollback", id as usize), None, "Rollback", GBtn::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(console) = this.console_ref(id).and_then(|c| c.link.console) {
                         this.handle.rollback(console);
                     }
@@ -421,11 +422,7 @@ impl AppView {
             .child(div().flex_1())
             .when(read_only, |d| d.child(div().text_xs().text_color(p.t3).child("read-only connection")))
             .when(production, |d| d.child(self.badge("PRODUCTION")))
-            .child(
-                Button::new(("history", id as usize))
-                    .label("History")
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_history(id, cx))),
-            );
+            .child(div().text_color(p.t3).child(format!("{lines} {}", if lines == 1 { "line" } else { "lines" })));
 
         let banner = |msg: String, ok_label: &'static str, ok: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>, no: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>, cx: &mut Context<Self>| {
             let ok = std::rc::Rc::new(ok);
@@ -484,30 +481,74 @@ impl AppView {
             )
         });
 
-        // Results area.
-        let mut strip = div().h(px(30.)).px_2().flex().items_center().gap_1().border_b_1().border_color(p.line).bg(p.panel);
+        let fetch_more = active
+            .and_then(|a| self.console_ref(id).and_then(|c| c.link.grids.get(a)))
+            .filter(|g| !g.complete && g.closed.is_none())
+            .and_then(|g| self.console_ref(id).and_then(|c| c.link.console).map(|console| (console, g.result)));
+        // Results area: Result | Messages | History, as in the design.
+        let result_tab = |key: (&'static str, usize), label: String, on: bool| {
+            div()
+                .id(key)
+                .h(px(24.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .text_color(if on { p.text } else { p.t2 })
+                .when(on, |d| d.bg(p.raised).font_weight(FontWeight::MEDIUM))
+                .hover(|d| d.bg(p.raised))
+                .child(label)
+        };
+        let mut strip = div().h(px(36.)).flex_none().px(px(10.)).flex().items_center().gap(px(2.)).border_b_1().border_color(p.line2).bg(p.bg);
         for (i, label) in tab_labels.into_iter().enumerate() {
-            strip = strip.child(self.chip(("rtab", id as usize * 64 + i), &label, active == Some(i)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if let Some(c) = this.console_mut(id) {
-                        c.link.active = Some(i);
-                        c.history_open = false;
-                    }
-                    cx.notify();
-                },
-            )));
+            strip = strip.child(
+                result_tab(("rtab", id as usize * 64 + i), label, active == Some(i) && !history_open).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if let Some(c) = this.console_mut(id) {
+                            c.link.active = Some(i);
+                            c.history_open = false;
+                        }
+                        cx.notify();
+                    },
+                )),
+            );
         }
-        strip = strip.child(
-            self.chip(("rtab-out", id as usize), &format!("Output ({output_count})"), active.is_none() && !history_open).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    if let Some(c) = this.console_mut(id) {
-                        c.link.active = None;
-                        c.history_open = false;
-                    }
-                    cx.notify();
-                }),
-            ),
-        );
+        strip = strip
+            .child(
+                result_tab(("rtab-out", id as usize), if output_count > 0 { format!("Messages ({output_count})") } else { "Messages".into() }, active.is_none() && !history_open)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(c) = this.console_mut(id) {
+                            c.link.active = None;
+                            c.history_open = false;
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                result_tab(("rtab-hist", id as usize), "History".into(), history_open)
+                    .gap(px(6.))
+                    .child(crate::assets::icon("clock", 13.).text_color(p.t3))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_history(id, cx))),
+            )
+            .child(div().flex_1())
+            .when_some(count_label, |d, l| d.child(div().text_color(p.t2).child(l)))
+            .when_some(fetch_more, |d, (console, result)| {
+                d.child(
+                    div()
+                        .id(("fetch-all", id as usize))
+                        .ml(px(10.))
+                        .cursor_pointer()
+                        .text_color(p.accent)
+                        .child("Fetch all rows")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.handle.fetch(console, result, Fetch::All);
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(div().text_color(p.t3).ml(px(10.)).child(summary.clone()))
+            .when(running, |d| d.child(div().text_color(p.green).ml(px(8.)).child("Running…")));
 
         let results: AnyElement = if history_open {
             self.render_history(id, cx).into_any_element()
@@ -525,37 +566,6 @@ impl AppView {
         } else {
             self.render_output(id)
         };
-
-        let status = div()
-            .h(px(24.))
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_3()
-            .border_t_1()
-            .border_color(p.line)
-            .bg(p.panel)
-            .text_xs()
-            .text_color(p.t2)
-            .when_some(count_label, |d, l| d.child(div().font_weight(FontWeight::SEMIBOLD).child(l)))
-            .when_some(active.and_then(|a| self.console_ref(id).and_then(|c| c.link.grids.get(a))).filter(|g| !g.complete && g.closed.is_none()), |d, g| {
-                let (result, console) = (g.result, self.console_ref(id).and_then(|c| c.link.console));
-                d.child(
-                    div()
-                        .id(("fetch-all", id as usize))
-                        .cursor_pointer()
-                        .text_color(p.accent)
-                        .child("Fetch all rows")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(console) = console {
-                                this.handle.fetch(console, result, Fetch::All);
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(div().flex_1().child(summary))
-            .when(running, |d| d.child(div().text_color(p.green).child("Running…")));
 
         let body = if let Some(err) = open_error {
             div().p_6().text_color(p.red).child(format!("This console could not connect: {err}"))
@@ -580,7 +590,6 @@ impl AppView {
             .children(confirm_banner)
             .children(explain_banner)
             .child(div().flex_1().min_h_0().child(body))
-            .child(status)
     }
 
     fn render_output(&self, id: u64) -> AnyElement {
