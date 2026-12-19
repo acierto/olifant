@@ -8,7 +8,6 @@ use olifant_plan::{Node, Plan};
 pub(super) enum PlanView {
     Tree,
     Text,
-    Json,
 }
 
 pub(super) struct PlanTab {
@@ -20,6 +19,13 @@ pub(super) struct PlanTab {
     pub view: PlanView,
     /// Node id of the selection.
     pub selected: usize,
+    /// The console the plan came from, and the database it ran in (for the fix).
+    pub console_tab: u64,
+    pub database: String,
+    pub analyze: bool,
+    pub fix_request: Option<RequestId>,
+    pub fixed: bool,
+    pub fix_error: Option<String>,
 }
 
 impl PlanTab {
@@ -39,6 +45,12 @@ impl PlanTab {
             json: pretty,
             text,
             view: PlanView::Tree,
+            console_tab: 0,
+            database: String::new(),
+            analyze,
+            fix_request: None,
+            fixed: false,
+            fix_error: None,
         })
     }
 }
@@ -107,6 +119,38 @@ fn render_text(plan: &Plan) -> String {
 }
 
 impl AppView {
+    /// Run ANALYZE on the tables behind the finding, then explain the statement again in place.
+    pub(super) fn run_plan_fix(&mut self, id: u64, tables: Vec<String>, cx: &mut Context<Self>) {
+        let Some(session) = self.session_id() else { return };
+        let Some(t) = self.plan_mut(id) else { return };
+        let db = t.database.clone();
+        t.fix_error = None;
+        let sql = format!("analyze {}", tables.join(", "));
+        let request = self.handle.run_admin(session, &db, &sql, None);
+        if let Some(t) = self.plan_mut(id) {
+            t.fix_request = Some(request);
+        }
+        cx.notify();
+    }
+
+    /// The result of a fix started above. Returns true when the request belonged to a plan tab.
+    pub(super) fn plan_fix_done(&mut self, request: RequestId, result: &Result<u64, String>, cx: &mut Context<Self>) -> bool {
+        let found = self.tabs().iter().find(|t| matches!(&t.kind, TabKind::Plan(p) if p.fix_request == Some(request))).map(|t| t.id);
+        let Some(id) = found else { return false };
+        let Some(t) = self.plan_mut(id) else { return true };
+        t.fix_request = None;
+        match result {
+            Err(e) => t.fix_error = Some(e.clone()),
+            Ok(_) => {
+                t.fixed = true;
+                let (console, sql, analyze) = (t.console_tab, t.sql.clone(), t.analyze);
+                self.run_explain(console, super::console_tab::ExplainReq { sql, analyze, replace: Some(id) }, cx);
+            }
+        }
+        cx.notify();
+        true
+    }
+
     fn plan_mut(&mut self, id: u64) -> Option<&mut PlanTab> {
         match &mut self.tab_mut(id)?.kind {
             TabKind::Plan(p) => Some(p),
@@ -124,11 +168,27 @@ impl AppView {
         let planning = plan_tab.plan.planning_ms.map(ms);
         let execution = plan_tab.plan.execution_ms.map(ms);
         let mut warnings: Vec<String> = vec![];
+        let mut bad_steps = 0;
+        let mut bad_tables: Vec<String> = vec![];
         for (_, n) in plan_tab.plan.flatten() {
             for w in &n.warnings {
                 warnings.push(w.describe());
             }
+            if n.warnings.iter().any(|w| matches!(w, olifant_plan::Warning::BadEstimate { .. })) {
+                bad_steps += 1;
+                if let Some(r) = &n.relation {
+                    let schema = n.properties.iter().find(|(k, _)| k == "Schema").map(|(_, v)| v.clone());
+                    let name = match schema {
+                        Some(sc) => format!("{}.{}", olifant_catalog::admin::ident(&sc), olifant_catalog::admin::ident(r)),
+                        None => olifant_catalog::admin::ident(r),
+                    };
+                    if !bad_tables.contains(&name) {
+                        bad_tables.push(name);
+                    }
+                }
+            }
         }
+        let (fixed, fixing, fix_error) = (plan_tab.fixed, plan_tab.fix_request.is_some(), plan_tab.fix_error.clone());
 
         // Stat strip: execution, planning, nodes, each with a coloured bar, as in the design.
         let stat = |value: String, label: &str, color: Rgba| {
@@ -145,29 +205,50 @@ impl AppView {
         };
         let mut strip = div().flex_none().px(px(12.)).py(px(10.)).flex().items_center().gap(px(4.)).border_b_1().border_color(p.line2);
         if analyzed {
-            strip = strip.child(stat(execution.unwrap_or_else(|| "—".into()), "Execution", p.c_fn));
+            strip = strip.child(stat(execution.clone().unwrap_or_else(|| "—".into()), "Execution time", p.c_table));
         }
         strip = strip
             .child(stat(planning.unwrap_or_else(|| "—".into()), "Planning", p.c_view))
             .child(stat(nodes.to_string(), "Nodes", p.c_table));
-        strip = if let Some(first) = warnings.first().cloned() {
+        let finding = |bg: Rgba, fg: Rgba, icon: &str, text: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .ml(px(12.))
+                .min_h(px(36.))
+                .px(px(12.))
+                .py(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .rounded(px(8.))
+                .bg(bg)
+                .child(crate::assets::icon(icon, 15.).text_color(fg))
+                .child(div().flex_1().min_w_0().text_color(p.text).child(text))
+        };
+        strip = if fixed {
+            strip.child(finding(p.green_bg, p.green, "check", "Statistics are up to date. Estimates now match the rows returned.".into()))
+        } else if bad_steps > 0 {
+            let text = format!(
+                "The planner's row estimates are off by 10 times or more on {bad_steps} step{}. The tables involved have probably never been analyzed.",
+                if bad_steps == 1 { "" } else { "s" }
+            );
+            let tables = bad_tables.clone();
+            let mut f = finding(p.amber_bg, p.amber, "warn", text);
+            if let Some(e) = fix_error {
+                f = f.child(div().text_color(p.red).child(e));
+            }
+            if !tables.is_empty() {
+                f = f.child(
+                    self.gbtn(("plan-fix", id as usize), None, if fixing { "Running…" } else { "Run ANALYZE" }, GBtn::Outline, fixing).when(!fixing, |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| this.run_plan_fix(id, tables.clone(), cx)))
+                    }),
+                );
+            }
+            strip.child(f)
+        } else if let Some(first) = warnings.first().cloned() {
             let more = warnings.len() - 1;
-            strip.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .ml(px(12.))
-                    .h(px(36.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(6.))
-                    .bg(p.amber_bg)
-                    .text_color(p.amber)
-                    .child(crate::assets::icon("warn", 14.).text_color(p.amber))
-                    .child(div().overflow_hidden().whitespace_nowrap().child(if more > 0 { format!("{first} (+{more} more)") } else { first })),
-            )
+            strip.child(finding(p.amber_bg, p.amber, "warn", if more > 0 { format!("{first} (+{more} more)") } else { first }))
         } else if !analyzed {
             strip.child(div().ml(px(12.)).text_color(p.t3).child("Estimate only: the statement was not run."))
         } else {
@@ -195,20 +276,11 @@ impl AppView {
                         }
                         cx.notify();
                     })))
-                    .child(self.seg_item(("pv-json", id as usize), "JSON", view == PlanView::Json).on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(t) = this.plan_mut(id) {
-                            t.view = PlanView::Json;
-                        }
-                        cx.notify();
-                    }))),
             )
             .child(div().flex_1())
             .child(self.gbtn(("plan-copy", id as usize), Some("copy"), "Copy", GBtn::Ghost, false).on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(Tab { kind: TabKind::Plan(t), .. }) = this.tab(id) {
-                    let s = match t.view {
-                        PlanView::Json => t.json.clone(),
-                        _ => t.text.clone(),
-                    };
+                    let s = t.text.clone();
                     cx.write_to_clipboard(ClipboardItem::new_string(s));
                 }
             })))
@@ -218,9 +290,9 @@ impl AppView {
 
         let body: AnyElement = match view {
             PlanView::Tree => self.render_plan_tree(id, cx).into_any_element(),
-            PlanView::Text | PlanView::Json => {
+            PlanView::Text => {
                 let text = match self.tab(id) {
-                    Some(Tab { kind: TabKind::Plan(t), .. }) => if view == PlanView::Json { t.json.clone() } else { t.text.clone() },
+                    Some(Tab { kind: TabKind::Plan(t), .. }) => t.text.clone(),
                     _ => String::new(),
                 };
                 div()
@@ -252,7 +324,7 @@ impl AppView {
             } else if t.contains("Join") || t.contains("Nested Loop") || t.contains("Merge") {
                 p.c_view
             } else if t.contains("Hash") && !t.contains("Aggregate") {
-                p.c_seq
+                p.c_schema
             } else {
                 p.c_table
             }
@@ -334,7 +406,7 @@ impl AppView {
                                 .gap(px(8.))
                                 .child(
                                     div().flex_1().h(px(6.)).rounded(px(3.)).bg(p.raised).child(
-                                        div().h_full().rounded(px(3.)).w(relative(share as f32)).bg(if share > 0.25 { p.c_seq } else { p.accent }),
+                                        div().h_full().rounded(px(3.)).w(relative(share as f32)).bg(if share >= 0.30 { p.c_seq } else { p.accent }),
                                     ),
                                 )
                                 .child(div().w(px(34.)).text_size(px(12.)).text_color(p.t2).child(format!("{:.0}%", share * 100.0))),

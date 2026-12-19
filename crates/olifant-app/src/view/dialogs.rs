@@ -208,6 +208,9 @@ impl AppView {
 
     /// The statement finished: show the server's error in the dialog, or apply the change everywhere.
     pub(crate) fn on_admin_done(&mut self, request: RequestId, sql: String, result: Result<u64, String>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.plan_fix_done(request, &result, cx) {
+            return;
+        }
         let Some(job) = self.admin_job.take_if(|j| j.request == request) else { return };
         match result {
             Err(msg) => {

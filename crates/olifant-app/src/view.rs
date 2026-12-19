@@ -182,7 +182,7 @@ impl AppView {
         let mut this = Self {
             tree_w: 267.0,
             editor_h: 230.0,
-            plan_w: 260.0,
+            plan_w: 280.0,
             drag: None,
             _engine: engine,
             handle,

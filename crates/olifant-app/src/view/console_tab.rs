@@ -22,9 +22,12 @@ pub(super) enum RunMode {
 pub(super) struct ExplainReq {
     pub sql: String,
     pub analyze: bool,
+    /// A plan tab to update in place instead of opening another.
+    pub replace: Option<u64>,
 }
 
 pub(super) struct ExplainRun {
+    pub replace: Option<u64>,
     pub run: RunId,
     pub sql: String,
     pub analyze: bool,
@@ -202,7 +205,7 @@ impl AppView {
             cx.notify();
             return;
         }
-        let req = ExplainReq { sql, analyze };
+        let req = ExplainReq { sql, analyze, replace: None };
         if analyze && info.changes_database() {
             if let Some(c) = self.console_mut(id) {
                 c.explain_confirm = Some(req);
@@ -238,7 +241,7 @@ impl AppView {
         c.link.last_run = stmts.clone();
         let run = self.handle.run(console, stmts, true);
         if let Some(c) = self.console_mut(id) {
-            c.explain = Some(ExplainRun { run, sql: req.sql, analyze: req.analyze, fence });
+            c.explain = Some(ExplainRun { replace: req.replace, run, sql: req.sql, analyze: req.analyze, fence });
         }
         cx.notify();
     }
@@ -273,8 +276,25 @@ impl AppView {
                 }
                 if let Some(json) = json.filter(|_| !failed) {
                     match PlanTab::new(&ex.sql, ex.analyze, &json) {
-                        Ok(p) => {
-                            self.add_tab(TabKind::Plan(Box::new(p)), cx);
+                        Ok(mut p) => {
+                            let title = self.console_ref(id).map(|c| c.title.clone()).unwrap_or_default();
+                            let database = match &self.screen {
+                                Screen::Connected(c) => c.tree.current_db().to_string(),
+                                _ => String::new(),
+                            };
+                            p.title = format!("Plan · {title}");
+                            p.console_tab = id;
+                            p.database = database;
+                            match ex.replace.and_then(|pid| self.tab_mut(pid).map(|t| (pid, &mut t.kind))) {
+                                Some((_, TabKind::Plan(old))) => {
+                                    p.view = old.view;
+                                    p.fixed = old.fixed;
+                                    **old = p;
+                                }
+                                _ => {
+                                    self.add_tab(TabKind::Plan(Box::new(p)), cx);
+                                }
+                            }
                         }
                         Err(e) => {
                             if let Some(c) = self.console_mut(id) {
