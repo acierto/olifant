@@ -92,6 +92,10 @@ pub struct Node {
     pub db: Option<String>,
     pub schema: Option<String>,
     pub oid: Option<u32>,
+    /// Owner, size in bytes and estimated rows, for the overview pages.
+    pub owner: Option<String>,
+    pub size: Option<i64>,
+    pub rows: Option<i64>,
 }
 
 impl Node {
@@ -107,6 +111,9 @@ impl Node {
             db: None,
             schema: None,
             oid: None,
+            owner: None,
+            size: None,
+            rows: None,
         }
     }
 
@@ -293,6 +300,20 @@ impl Tree {
     pub fn load_selected(&mut self) -> Vec<Request> {
         let Some(key) = self.selected.clone() else { return vec![] };
         let Some(n) = self.find(&key) else { return vec![] };
+        // A database overview lists schema sizes, which need each schema's objects.
+        if n.kind == NodeKind::Database && n.load == Load::Loaded {
+            let pending: Vec<String> = n.children.iter().filter(|c| c.kind == NodeKind::Schema && c.load == Load::Idle).map(|c| c.key.clone()).collect();
+            let mut out = vec![];
+            for k in pending {
+                if let Some(r) = self.lazy_request(&k, false) {
+                    if let Some(c) = self.find_mut(&k) {
+                        c.load = Load::Loading;
+                    }
+                    out.push(r);
+                }
+            }
+            return out;
+        }
         if !n.expandable() || n.load != Load::Idle {
             return vec![];
         }
@@ -422,10 +443,15 @@ impl Tree {
                         let k = Tree::db_key(&d.name);
                         // Keep what was already loaded under a database across a refresh.
                         if let Some(prev) = old.iter().find(|o| o.key == k) {
-                            return prev.clone();
+                            let mut prev = prev.clone();
+                            prev.owner = Some(d.owner.clone());
+                            prev.size = Some(d.size_bytes);
+                            return prev;
                         }
                         let mut c = Node::new(k, d.name.clone(), NodeKind::Database);
                         c.db = Some(d.name.clone());
+                        c.owner = Some(d.owner.clone());
+                        c.size = Some(d.size_bytes);
                         if d.name == current {
                             c.detail = Some("connected".into());
                         }
@@ -498,6 +524,7 @@ impl Tree {
                         let mut c = Node::new(k, s.name.clone(), NodeKind::Schema);
                         c.db = Some(db.to_string());
                         c.schema = Some(s.name.clone());
+                        c.owner = Some(s.owner.clone());
                         if s.system {
                             c.detail = Some("system".into());
                         }
@@ -562,6 +589,8 @@ impl Tree {
         n.db = Some(db.to_string());
         n.schema = Some(o.schema.clone());
         n.oid = Some(o.oid);
+        n.size = o.size_bytes;
+        n.rows = o.rows_estimate;
         if matches!(o.kind, ObjectKind::PartitionedTable) {
             n.detail = Some("partitioned".into());
         } else if !matches!(o.kind, ObjectKind::Table | ObjectKind::View | ObjectKind::Function | ObjectKind::Procedure | ObjectKind::Sequence) {

@@ -19,9 +19,13 @@ pub async fn check_version(c: &Client) -> Result<i32, CatalogError> {
 
 pub async fn databases(c: &Client) -> Result<Vec<DatabaseInfo>, CatalogError> {
     let rows = c
-        .query("select datname from pg_database where not datistemplate and datallowconn order by datname", &[])
+        .query(
+            "select datname, pg_get_userbyid(datdba), pg_database_size(datname) from pg_database
+             where not datistemplate and datallowconn order by datname",
+            &[],
+        )
         .await?;
-    Ok(rows.iter().map(|r| DatabaseInfo { name: r.get(0) }).collect())
+    Ok(rows.iter().map(|r| DatabaseInfo { name: r.get(0), owner: r.get(1), size_bytes: r.get(2) }).collect())
 }
 
 pub async fn server_objects(c: &Client) -> Result<ServerObjects, CatalogError> {
@@ -79,7 +83,9 @@ pub async fn schema_objects(c: &Client, schema: &str) -> Result<Vec<Object>, Cat
 
     let rels = c
         .query(
-            "select c.oid, c.relname, c.relkind::text, parent.oid, parent.relname, obj_description(c.oid, 'pg_class')
+            "select c.oid, c.relname, c.relkind::text, parent.oid, parent.relname, obj_description(c.oid, 'pg_class'),
+                    case when c.relkind in ('r','m') then pg_total_relation_size(c.oid) end,
+                    case when c.relkind in ('r','m','p') and c.reltuples >= 0 then c.reltuples::bigint end
              from pg_class c
              join pg_namespace n on n.oid = c.relnamespace
              left join pg_inherits i on i.inhrelid = c.oid and c.relispartition
@@ -105,6 +111,8 @@ pub async fn schema_objects(c: &Client, schema: &str) -> Result<Vec<Object>, Cat
             args: None,
             partition_of: parent_oid.zip(parent_name),
             comment: r.get(5),
+            size_bytes: r.get(6),
+            rows_estimate: r.get(7),
         });
     }
 
@@ -130,6 +138,8 @@ pub async fn schema_objects(c: &Client, schema: &str) -> Result<Vec<Object>, Cat
             args: Some(r.get(3)),
             partition_of: None,
             comment: r.get(4),
+            size_bytes: None,
+            rows_estimate: None,
         });
     }
 
@@ -162,6 +172,8 @@ pub async fn schema_objects(c: &Client, schema: &str) -> Result<Vec<Object>, Cat
             args: None,
             partition_of: None,
             comment: r.get(3),
+            size_bytes: None,
+            rows_estimate: None,
         });
     }
     Ok(out)

@@ -3,6 +3,8 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseInfo {
     pub name: String,
+    pub owner: String,
+    pub size_bytes: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +92,10 @@ pub struct Object {
     /// For a partition: the oid and name of its parent table.
     pub partition_of: Option<(u32, String)>,
     pub comment: Option<String>,
+    /// Table, materialized view and partition size with indexes and toast, when it applies.
+    pub size_bytes: Option<i64>,
+    /// The planner's row estimate (`reltuples`); `None` for never-analysed tables.
+    pub rows_estimate: Option<i64>,
 }
 
 impl Object {

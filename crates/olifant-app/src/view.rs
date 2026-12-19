@@ -717,6 +717,17 @@ fn load_recent() -> Vec<olifant_engine::history::Entry> {
     all
 }
 
+/// "12 kB", "3.4 MB".
+fn fmt_bytes(n: i64) -> String {
+    let n = n.max(0) as f64;
+    match n {
+        n if n < 1024.0 => format!("{n:.0} bytes"),
+        n if n < 1024.0 * 1024.0 => format!("{:.0} kB", n / 1024.0),
+        n if n < 1024.0 * 1024.0 * 1024.0 => format!("{:.1} MB", n / 1024.0 / 1024.0),
+        n => format!("{:.1} GB", n / 1024.0 / 1024.0 / 1024.0),
+    }
+}
+
 /// "4 min ago", "yesterday", "3 days ago".
 fn ago(now: u64, at: u64) -> String {
     let s = now.saturating_sub(at);
@@ -1866,30 +1877,36 @@ impl AppView {
 
         // Tiles with a coloured top edge.
         let count_of = |gk: GroupKind| lists.iter().find(|l| l.1 == gk).map(|l| l.2.len());
-        let tiles: Vec<(&str, Option<usize>, &str, Rgba)> = match node.kind {
-            NodeKind::Server => vec![
-                ("Databases", count_of(GroupKind::Databases), "On this server", p.c_db),
-                ("Roles", count_of(GroupKind::Roles), "Login and group roles", p.c_type),
-                ("Extensions", count_of(GroupKind::Extensions), "Installed", p.c_view),
+        let loaded = !matches!(node.load, Load::Idle | Load::Loading);
+        let cnt = |o: Option<usize>| match o {
+            Some(n) if loaded || n > 0 => n.to_string(),
+            None if loaded => "0".to_string(),
+            _ => "–".to_string(),
+        };
+        let tiles: Vec<(&str, String, String, Rgba)> = match node.kind {
+            NodeKind::Server => {
+                let total: i64 = node.children.iter().find(|g| g.kind == NodeKind::Group(GroupKind::Databases)).map(|g| g.children.iter().filter_map(|d| d.size).sum()).unwrap_or(0);
+                vec![
+                    ("Databases", cnt(count_of(GroupKind::Databases)), if total > 0 { format!("{} in total", fmt_bytes(total)) } else { "On this server".into() }, p.c_db),
+                    ("Roles", cnt(count_of(GroupKind::Roles)), "Login and group roles".into(), p.c_type),
+                    ("Extensions", cnt(count_of(GroupKind::Extensions)), "Installed".into(), p.c_view),
+                ]
+            }
+            NodeKind::Database => vec![
+                ("Size", node.size.map(fmt_bytes).unwrap_or_else(|| "–".into()), "Including system catalogs".into(), p.c_db),
+                ("Schemas", cnt(Some(lists[0].2.len())), "In this database".to_string(), p.c_schema),
             ],
-            NodeKind::Database => vec![("Schemas", Some(lists[0].2.len()), "Excluding system schemas", p.c_schema)],
             NodeKind::Schema => vec![
-                ("Tables", count_of(GroupKind::Tables), "Including partitioned", p.c_table),
-                ("Views", count_of(GroupKind::Views), "Plain views", p.c_view),
-                ("Routines", Some(count_of(GroupKind::Functions).unwrap_or(0) + count_of(GroupKind::Procedures).unwrap_or(0)), "Functions and procedures", p.c_fn),
-                ("Sequences", count_of(GroupKind::Sequences), "Counters", p.c_seq),
+                ("Tables", cnt(count_of(GroupKind::Tables)), "Including partitioned".into(), p.c_table),
+                ("Views", cnt(count_of(GroupKind::Views)), "Plain views".into(), p.c_view),
+                ("Routines", cnt(Some(count_of(GroupKind::Functions).unwrap_or(0) + count_of(GroupKind::Procedures).unwrap_or(0))), "Functions and procedures".into(), p.c_fn),
+                ("Sequences", cnt(count_of(GroupKind::Sequences)), "Counters".into(), p.c_seq),
             ],
             _ => vec![],
         };
-        let loaded = !matches!(node.load, Load::Idle | Load::Loading);
         if !tiles.is_empty() {
             let mut row = div().flex().flex_wrap().gap(px(12.));
-            for (label, n, sub, colour) in tiles {
-                let value = match n {
-                    Some(n) if loaded || n > 0 => n.to_string(),
-                    None if loaded => "0".to_string(),
-                    _ => "–".to_string(),
-                };
+            for (label, value, sub, colour) in tiles {
                 row = row.child(
                     div()
                         .relative()
@@ -1952,26 +1969,69 @@ impl AppView {
                 continue;
             }
             any = true;
-            let mut card = div().rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).overflow_hidden().flex().flex_col().child(
-                div()
-                    .h(px(30.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .bg(p.panel)
-                    .border_b_1()
-                    .border_color(p.line)
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.t2)
-                    .child(div().w(px(260.)).flex_none().child("Name"))
-                    .child(div().flex_1().child("Details")),
-            );
+            // Columns after the name depend on what the rows are.
+            let first = items[0].kind;
+            let heads: &[(&str, bool)] = match first {
+                NodeKind::Database => &[("Owner", false), ("Size", false)],
+                NodeKind::Schema => &[("Owner", false), ("Size", false)],
+                NodeKind::Object(_) => &[("Kind", false), ("Rows", true), ("Size", false), ("Details", false)],
+                _ => &[("Details", false)],
+            };
+            let subtree_size = |n: &crate::tree::Node| -> Option<i64> {
+                fn sum(n: &crate::tree::Node, acc: &mut i64, any: &mut bool) {
+                    if let Some(s) = n.size {
+                        *acc += s;
+                        *any = true;
+                    }
+                    n.children.iter().for_each(|c| sum(c, acc, any));
+                }
+                let (mut acc, mut seen) = (0, false);
+                sum(n, &mut acc, &mut seen);
+                seen.then_some(acc)
+            };
+            let sizes: Vec<Option<i64>> = items
+                .iter()
+                .map(|i| match i.kind {
+                    NodeKind::Schema => subtree_size(i),
+                    _ => i.size,
+                })
+                .collect();
+            let max = sizes.iter().flatten().copied().max().unwrap_or(0).max(1);
+            let mut head = div()
+                .h(px(30.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .bg(p.panel)
+                .border_b_1()
+                .border_color(p.line)
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.t2)
+                .child(div().w(px(260.)).flex_none().child("Name"));
+            for (h, right) in heads {
+                head = head.child(div().flex_1().min_w_0().when(*right, |d| d.flex().justify_end().pr(px(24.))).child(*h));
+            }
+            let mut card = div().rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).overflow_hidden().flex().flex_col().child(head);
             let n = items.len();
             for (ri, item) in items.iter().enumerate() {
                 let (iname, itone) = ico(item.kind);
                 let clickable = !matches!(item.kind, NodeKind::Leaf);
                 let key = item.key.clone();
+                let leaf_group = matches!(item.kind, NodeKind::Leaf) && matches!(gk, GroupKind::Roles | GroupKind::Extensions);
+                let (iname, itone) = if leaf_group { ico(NodeKind::Group(*gk)) } else { (iname, itone) };
+                let text = |t: String, mono: bool| div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().when(mono, |d| d.font_family("Menlo")).text_size(px(12.)).text_color(p.t2).child(t);
+                let bar = |size: Option<i64>| {
+                    let cell = div().flex_1().min_w_0().flex().items_center().gap(px(10.));
+                    match size {
+                        Some(s) => cell
+                            .child(
+                                div().flex_1().h(px(5.)).rounded_full().bg(p.raised).child(div().h_full().rounded_full().bg(p.c_db).w(relative((s as f32 / max as f32).clamp(0.03, 1.0)))),
+                            )
+                            .child(div().w(px(64.)).flex_none().text_size(px(12.)).text_color(p.t2).flex().justify_end().child(fmt_bytes(s))),
+                        None => cell,
+                    }
+                };
                 let detail = item.detail.clone().unwrap_or_default();
                 let mut r = div()
                     .id(SharedString::from(format!("ov-{si}-{ri}")))
@@ -1989,10 +2049,28 @@ impl AppView {
                             .items_center()
                             .gap(px(7.))
                             .font_weight(FontWeight::MEDIUM)
-                            .when(!matches!(item.kind, NodeKind::Leaf) || matches!(gk, GroupKind::Roles | GroupKind::Extensions), |d| d.child(crate::assets::icon(if matches!(item.kind, NodeKind::Leaf) { ico(NodeKind::Group(*gk)).0 } else { iname }, 14.).text_color(if matches!(item.kind, NodeKind::Leaf) { ico(NodeKind::Group(*gk)).1 } else { itone })))
-                            .child(div().overflow_hidden().whitespace_nowrap().child(item.label.clone())),
-                    )
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().font_family("Menlo").text_size(px(12.)).text_color(p.t2).child(detail));
+                            .when(!matches!(item.kind, NodeKind::Leaf) || leaf_group, |d| d.child(crate::assets::icon(iname, 14.).text_color(itone)))
+                            .child(div().overflow_hidden().whitespace_nowrap().child(item.label.clone()))
+                            .when(matches!(item.kind, NodeKind::Database) && item.detail.as_deref() == Some("connected"), |d| {
+                                d.child(div().text_size(px(11.)).font_weight(FontWeight::NORMAL).text_color(p.teal).child("connected"))
+                            }),
+                    );
+                r = match item.kind {
+                    NodeKind::Database | NodeKind::Schema => r.child(text(item.owner.clone().unwrap_or_default(), false)).child(bar(sizes[ri])),
+                    NodeKind::Object(k) => {
+                        let rows = if matches!(k, ObjectKind::Table | ObjectKind::PartitionedTable | ObjectKind::MaterializedView) {
+                            item.rows.map(|n| format!("~{n}")).unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
+                        let kind_text = if k == ObjectKind::Sequence { "sequence".to_string() } else { k.label().to_string() };
+                        r.child(text(kind_text, false))
+                            .child(div().flex_1().min_w_0().flex().justify_end().pr(px(24.)).text_size(px(12.)).text_color(p.t2).child(rows))
+                            .child(bar(sizes[ri]))
+                            .child(text(if detail == k.label() || detail == "partitioned" { String::new() } else { detail.clone() }, true))
+                    }
+                    _ => r.child(text(detail, true)),
+                };
                 if clickable {
                     r = r.on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(c) = this.connected_mut() {
@@ -2004,13 +2082,12 @@ impl AppView {
                 }
                 card = card.child(r);
             }
-            let title = if matches!(node.kind, NodeKind::Group(_)) { label.clone() } else { label.clone() };
             page = page.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.t2).child(format!("{title} · {n}")))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.t2).child(format!("{label} · {n}")))
                     .child(card),
             );
         }

@@ -2,13 +2,13 @@ use olifant_app::tree::*;
 use olifant_catalog::*;
 
 fn db(n: &str) -> DatabaseInfo {
-    DatabaseInfo { name: n.into() }
+    DatabaseInfo { name: n.into(), owner: "owner".into(), size_bytes: 0 }
 }
 fn schema(n: &str, system: bool) -> SchemaInfo {
     SchemaInfo { name: n.into(), owner: "o".into(), system }
 }
 fn obj(schema: &str, oid: u32, name: &str, kind: ObjectKind) -> Object {
-    Object { oid, schema: schema.into(), name: name.into(), kind, args: None, partition_of: None, comment: None }
+    Object { oid, schema: schema.into(), name: name.into(), kind, args: None, partition_of: None, comment: None, size_bytes: None, rows_estimate: None }
 }
 fn labels(t: &Tree) -> Vec<String> {
     t.rows().iter().map(|r| format!("{}{}", "  ".repeat(r.depth), r.label)).collect()
