@@ -460,10 +460,13 @@ impl AppView {
                                         .flex_none()
                                         .size(px(22.))
                                         .rounded(px(5.))
+                                        .flex()
                                         .items_center()
                                         .justify_center()
-                                        .hidden()
-                                        .group_hover(group_name.clone(), |d| d.flex())
+                                        // Hidden, not removed: a display change between layout and paint
+                                        // would draw the icon without laying it out, which aborts the app.
+                                        .invisible()
+                                        .group_hover(group_name.clone(), |d| d.visible())
                                         .hover(|d| d.bg(p.line))
                                         .child(crate::assets::icon("more", 14.).text_color(p.t2))
                                         .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
