@@ -140,7 +140,7 @@ Everyone taking part in this project follows our [Code of Conduct](CODE_OF_CONDU
 
 ## Licence
 
-By contributing, you agree that your contributions are released under the same licence as the project. The licence is still to be chosen and will be added as `LICENSE` in the repository root. You keep the copyright to your work. There is no contributor licence agreement to sign.
+By contributing, you agree that your contributions are released under the same licence as the project. The project is released under the [MIT licence](LICENSE). You keep the copyright to your work. There is no contributor licence agreement to sign.
 
 ## Getting help
 

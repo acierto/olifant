@@ -69,3 +69,7 @@ For scripted runs that must not touch your real profiles or keychain (debug buil
 | `OLIFANT_DEV_EXPAND` | Comma-separated tree labels to open in order after connecting. |
 
 Profiles are stored in the OS config directory (`profiles.toml`); passwords only ever go to the OS keychain.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

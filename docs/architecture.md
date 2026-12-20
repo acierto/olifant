@@ -331,4 +331,4 @@ The largest risk is the UI foundation: GPUI is pre-1.0, and the editor is half o
 - [ ] How does the language server get a password without it touching disk?
 - [ ] Do private-IP Cloud SQL instances need an SSH or IAP tunnel in version 1?
 - [ ] Should paged results keep a transaction open, or re-run the query with a limit?
-- [ ] Is the project open source, and under which licence?
+- [x] Is the project open source, and under which licence? Yes, MIT (`LICENSE`).

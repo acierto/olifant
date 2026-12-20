@@ -13,6 +13,7 @@ members = [
 version = "0.3.1"
 edition = "2024"
 publish = false
+license = "MIT"
 
 [workspace.dependencies]
 thiserror = "2"
