@@ -4,8 +4,38 @@ use std::sync::Arc;
 use crate::error::ConnectError;
 use crate::profile::{CloudSqlLogin, CloudSqlSettings, GoogleCredentials, IpType};
 use async_trait::async_trait;
-use cloud_sql_connector::login_token::LoginTokenSource;
 use google_cloud_auth::credentials::service_account::{self, AccessSpecifier};
+use google_cloud_auth::credentials::{AccessTokenCredentials, Builder as CredentialsBuilder};
+
+/// Mints Cloud SQL IAM login tokens: an OAuth access token with the login scope,
+/// used as the database password. Own code, because the `cloud-sql-connector`
+/// crate does not build on Windows.
+struct LoginTokenSource {
+    credentials: AccessTokenCredentials,
+}
+
+struct LoginToken(String);
+
+impl LoginToken {
+    fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl LoginTokenSource {
+    fn new() -> Result<Self, google_cloud_auth::build_errors::Error> {
+        let credentials = CredentialsBuilder::default().with_scopes([LOGIN_SCOPE]).build_access_token_credentials()?;
+        Ok(Self { credentials })
+    }
+
+    fn with_credentials(credentials: AccessTokenCredentials) -> Self {
+        Self { credentials }
+    }
+
+    async fn login_token(&self) -> Result<LoginToken, google_cloud_auth::errors::CredentialsError> {
+        Ok(LoginToken(self.credentials.access_token().await?.token))
+    }
+}
 
 const LOGIN_SCOPE: &str = "https://www.googleapis.com/auth/sqlservice.login";
 /// How long to look for Google credentials before reporting them missing.
@@ -24,6 +54,7 @@ pub struct CloudSqlDialer {
 /// Private Service Connect addresses need our own Admin API dialer, because
 /// the crate only dials the primary public address.
 enum Inner {
+    #[cfg(not(windows))]
     Connector(cloud_sql_connector::Dialer),
     Admin(AdminDialer),
 }
@@ -46,20 +77,31 @@ impl CloudSqlDialer {
             None => None,
         };
 
-        let inner = if settings.ip_type == IpType::Public {
-            let dialer = match admin_creds {
-                None => tokio::time::timeout(
-                    CREDENTIAL_TIMEOUT,
-                    cloud_sql_connector::Dialer::new(&settings.project, &settings.instance),
-                )
-                .await
-                .map_err(|_| ConnectError::MissingGoogleCredentials)?,
-                Some(c) => {
-                    cloud_sql_connector::Dialer::new_with_credentials(&settings.project, &settings.instance, c).await
+        // On Windows the `cloud-sql-connector` crate is unavailable (it needs Unix sockets),
+        // so every address type goes through our Admin API dialer there.
+        #[cfg(not(windows))]
+        let use_connector = settings.ip_type == IpType::Public;
+        #[cfg(windows)]
+        let use_connector = false;
+        let inner = if use_connector {
+            #[cfg(not(windows))]
+            {
+                let dialer = match admin_creds {
+                    None => tokio::time::timeout(
+                        CREDENTIAL_TIMEOUT,
+                        cloud_sql_connector::Dialer::new(&settings.project, &settings.instance),
+                    )
+                    .await
+                    .map_err(|_| ConnectError::MissingGoogleCredentials)?,
+                    Some(c) => {
+                        cloud_sql_connector::Dialer::new_with_credentials(&settings.project, &settings.instance, c).await
+                    }
                 }
+                .map_err(|e| classify_connector_error(&settings, &e))?;
+                Inner::Connector(dialer)
             }
-            .map_err(|e| classify_connector_error(&settings, &e))?;
-            Inner::Connector(dialer)
+            #[cfg(windows)]
+            unreachable!("the connector is not used on Windows")
         } else {
             let builder = google_cloud_sql_v1::client::SqlConnectService::builder();
             let builder = match admin_creds {
@@ -113,6 +155,7 @@ fn read_key(path: &std::path::Path) -> Result<serde_json::Value, ConnectError> {
 impl Dialer for CloudSqlDialer {
     async fn dial(&self) -> Result<Dialed, ConnectError> {
         let stream = match &self.inner {
+            #[cfg(not(windows))]
             Inner::Connector(d) => d.dial().await.map_err(|e| classify_connector_error(&self.settings, &e))?,
             Inner::Admin(d) => d.dial().await?,
         };
@@ -178,6 +221,7 @@ pub fn classify_api_failure(
     }
 }
 
+#[cfg(not(windows))]
 fn classify_connector_error(s: &CloudSqlSettings, e: &cloud_sql_connector::Error) -> ConnectError {
     use cloud_sql_connector::Error as E;
     match e {

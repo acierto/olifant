@@ -1,9 +1,11 @@
 name: release
 
-# Push a tag like v0.1.0 to build the macOS app and publish a GitHub release.
+# Push a tag like v0.3.0 to build the app for macOS, Linux and Windows and publish a GitHub release.
 on:
   push:
     tags: ["v*"]
+  # Run by hand to build and package everything without publishing (artifacts only).
+  workflow_dispatch:
 
 env:
   NIGHTLY: nightly-2026-12-17
@@ -12,7 +14,18 @@ permissions:
   contents: write
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the crate version
+        if: github.ref_type == 'tag'
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
+          test "v$V" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version $V"; exit 1; }
+
   macos:
+    needs: check
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,18 +33,81 @@ jobs:
         with:
           toolchain: ${{ env.NIGHTLY }}
       - uses: Swatinem/rust-cache@v2
-      - name: Check the tag matches the crate version
-        run: |
-          V=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="olifant-app"))')
-          test "v$V" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version $V"; exit 1; }
       - run: cargo test --workspace
       - name: Install the SVG renderer used for the app icon
         run: brew install librsvg
       - run: ./scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/*.dmg
+            dist/*.sha256
+
+  linux:
+    needs: check
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux build dependencies (GPUI)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxcb1-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libssl-dev libasound2-dev librsvg2-bin
+      - run: cargo test --workspace
+      - run: ./scripts/package-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.os }}
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/SHA256SUMS-*.txt
+
+  windows:
+    needs: check
+    strategy:
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: ./scripts/package-windows.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+  publish:
+    needs: [macos, linux, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*.dmg dist/*.sha256 \
+          ls -la artifacts
+          gh release create "${GITHUB_REF_NAME}" artifacts/* \
             --title "Olifant ${GITHUB_REF_NAME}" \
-            --notes "macOS build (Apple Silicon). Not notarized: on first open, right-click the app and choose Open. Linux and Windows builds are not part of this release yet."
+            --notes "Builds for macOS (Apple Silicon), Linux (x86_64 and arm64: .deb and .tar.gz) and Windows (x64 and arm64: .zip). None of them is code-signed or notarized: on macOS right-click the app and choose Open the first time; on Windows SmartScreen asks you to choose More info, then Run anyway. On Windows, native Cloud SQL mode reaches instances through the Cloud SQL Admin API dialer."

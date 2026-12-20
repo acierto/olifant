@@ -1,3 +1,5 @@
+// No console window behind the app on Windows.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
 use gpui_kit::*;
 use olifant_app::view::AppView;
