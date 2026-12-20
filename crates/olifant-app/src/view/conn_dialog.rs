@@ -15,6 +15,7 @@ pub(crate) enum SelectKind {
     Instance,
     Login,
     Project,
+    Network,
 }
 
 pub(crate) enum TestState {
@@ -37,6 +38,7 @@ pub(crate) struct DialogInputs {
     project: Entity<InputState>,
     instance: Entity<InputState>,
     region: Entity<InputState>,
+    keyfile: Entity<InputState>,
     url: Entity<InputState>,
 }
 
@@ -46,6 +48,10 @@ pub(crate) struct ConnDialog {
     pub data: FormData,
     pub inputs: DialogInputs,
     pub certs_open: bool,
+    /// Cloud SQL: sign in with a service-account key file instead of gcloud.
+    pub use_key: bool,
+    /// Cloud SQL: type the project, instance and region instead of picking from gcloud's lists.
+    pub manual: bool,
     pub select_open: Option<SelectKind>,
     pub instances: Option<Result<Vec<InstanceInfo>, String>>,
     pub instances_for: String,
@@ -80,6 +86,7 @@ impl AppView {
             project: mk(window, cx, "Google Cloud project", &data.project),
             instance: mk(window, cx, "Instance name", &data.instance),
             region: mk(window, cx, "Region, e.g. europe-west4", &data.region),
+            keyfile: mk(window, cx, "/path/to/key.json", &data.key_file),
             url: mk(window, cx, "postgres://user@host:5432/database", ""),
         };
         // A pasted URL fills in the fields below it; its password goes to the password field.
@@ -124,6 +131,7 @@ impl AppView {
         };
         let inputs = self.make_inputs(&data, window, cx);
         let account = self.overlay_account();
+        let use_key = !data.key_file.trim().is_empty();
         let baseline = profile.is_some().then(|| data.clone());
         let selected = profile.map(|p| p.id);
         self.overlay = Some(Overlay::Connections(Box::new(ConnDialog {
@@ -131,6 +139,8 @@ impl AppView {
             data,
             inputs,
             certs_open: false,
+            use_key,
+            manual: false,
             select_open: None,
             instances: None,
             instances_for: String::new(),
@@ -286,14 +296,16 @@ impl AppView {
         d.data.host = v(&d.inputs.host);
         d.data.port = v(&d.inputs.port);
         d.data.database = v(&d.inputs.database);
-        if d.data.mode == Mode::Direct || d.data.login == CloudSqlLogin::Password || d.account.is_none() {
-            d.data.user = v(&d.inputs.user);
+        d.data.user = v(&d.inputs.user);
+        if d.data.mode == Mode::CloudSql && d.data.login == CloudSqlLogin::Iam && !d.use_key && d.data.user.trim().is_empty() && let Some(a) = d.account.clone() {
+            d.data.user = a;
         }
+        d.data.key_file = if d.data.mode == Mode::CloudSql && d.use_key { v(&d.inputs.keyfile) } else { String::new() };
         d.data.ca_cert_path = v(&d.inputs.ca);
         d.data.client_cert_path = v(&d.inputs.cert);
         d.data.client_key_path = v(&d.inputs.key);
         d.data.project = v(&d.inputs.project);
-        if d.instances.as_ref().is_none_or(|r| r.is_err()) || d.instances_for.is_empty() {
+        if d.manual || d.instances.as_ref().is_none_or(|r| r.is_err()) || d.instances_for.is_empty() {
             d.data.instance = v(&d.inputs.instance);
             d.data.region = v(&d.inputs.region);
         }
@@ -421,6 +433,9 @@ impl AppView {
             SelectKind::Ssl => {
                 d.data.ssl_mode = [olifant_connect::SslMode::VerifyFull, olifant_connect::SslMode::Require, olifant_connect::SslMode::Prefer, olifant_connect::SslMode::Disable][ix];
             }
+            SelectKind::Network => {
+                d.data.ip_type = [olifant_connect::IpType::Public, olifant_connect::IpType::Private, olifant_connect::IpType::PrivateServiceConnect][ix.min(2)];
+            }
             SelectKind::Login => {
                 d.data.login = if ix == 0 { CloudSqlLogin::Iam } else { CloudSqlLogin::Password };
                 if d.data.login == CloudSqlLogin::Iam
@@ -455,6 +470,51 @@ impl AppView {
             }
         }
         cx.notify();
+    }
+
+    fn conn_set_cred(&mut self, key: bool, cx: &mut Context<Self>) {
+        if let Some(d) = self.conn_mut() {
+            d.use_key = key;
+            d.select_open = None;
+        }
+        cx.notify();
+    }
+
+    /// Switch between picking the instance from gcloud's lists and typing project, instance and region.
+    fn conn_toggle_manual(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.conn_read(cx);
+        let Some(d) = self.conn_mut() else { return };
+        d.manual = !d.manual;
+        d.select_open = None;
+        if d.manual {
+            let (pi, ii, ri) = (d.inputs.project.clone(), d.inputs.instance.clone(), d.inputs.region.clone());
+            let (pv, iv, rv) = (d.data.project.clone(), d.data.instance.clone(), d.data.region.clone());
+            pi.update(cx, |s, cx| s.set_value(pv, window, cx));
+            ii.update(cx, |s, cx| s.set_value(iv, window, cx));
+            ri.update(cx, |s, cx| s.set_value(rv, window, cx));
+        } else {
+            self.conn_list_instances(cx);
+        }
+        cx.notify();
+    }
+
+    fn conn_browse_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.first()
+            {
+                let text = path.display().to_string();
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Some(d) = this.conn_mut() {
+                        let k = d.inputs.keyfile.clone();
+                        k.update(cx, |s, cx| s.set_value(text, window, cx));
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     fn conn_pick_color(&mut self, ix: u8, cx: &mut Context<Self>) {
@@ -497,6 +557,7 @@ impl AppView {
             SelectKind::Instance => "sel-inst",
             SelectKind::Login => "sel-login",
             SelectKind::Project => "sel-proj",
+            SelectKind::Network => "sel-net",
         };
         let mut list = div()
             .absolute()
@@ -627,6 +688,7 @@ impl AppView {
         f.project = v(&d.inputs.project);
         f.instance = v(&d.inputs.instance);
         f.region = v(&d.inputs.region);
+        f.key_file = if d.use_key { v(&d.inputs.keyfile) } else { String::new() };
         Some(f)
     }
 
@@ -817,7 +879,12 @@ impl AppView {
                 let has_project = !d.instances_for.is_empty();
                 let account = d.account.clone();
                 let password_login = d.data.login == CloudSqlLogin::Password;
+                let (use_key, typed) = (d.use_key, d.manual);
+                let keyfile = d.inputs.keyfile.clone();
+                let net_open = d.select_open == Some(SelectKind::Network);
+                let net_cur = d.data.ip_type;
                 let (proj_field, proj_manual) = match &d.projects {
+                    _ if typed => (None, true),
                     Some(Ok(list)) if !list.is_empty() => {
                         let cur = (!d.data.project.is_empty()).then(|| d.data.project.clone());
                         let opts: Vec<(String, String)> = list.iter().map(|i| (i.clone(), String::new())).collect();
@@ -827,6 +894,7 @@ impl AppView {
                     _ => (None, true),
                 };
                 let (inst_value, inst_placeholder, inst_options, inst_pos, manual) = match (&d.instances, has_project) {
+                    _ if typed => (String::new(), true, vec![], None, true),
                     (_, false) => ("Choose a project first".to_string(), true, vec![], None, false),
                     (None, true) => ("Loading instances…".to_string(), true, vec![], None, false),
                     (Some(Err(_)), true) => (String::new(), true, vec![], None, true),
@@ -836,7 +904,7 @@ impl AppView {
                     }
                 };
                 let inst_err = match &d.instances {
-                    Some(Err(e)) => Some(e.clone()),
+                    Some(Err(e)) if !typed => Some(e.clone()),
                     _ => None,
                 };
                 let inst = if manual {
@@ -847,11 +915,37 @@ impl AppView {
                         .child(div().flex().gap(px(10.)).child(div().flex_1().child(ui::labelled(&p, "Instance", mono(&instance)))).child(div().flex_1().child(ui::labelled(&p, "Region", mono(&region)))))
                         .when_some(inst_err, |x, e| x.child(div().text_size(px(12.)).text_color(p.t3).child(format!("Could not list instances ({e}). Type the instance name instead."))))
                 } else {
-                    self.select_field(SelectKind::Instance, "Instance", inst_value, inst_placeholder, inst_options, inst_pos, inst_open, !has_project, cx)
+                    let meta = d.instances.as_ref().and_then(|r| r.as_ref().ok()).and_then(|l| l.iter().find(|i| i.name == d.data.instance)).map(|i| (i.region.clone(), i.version.clone()));
+                    let chip = |t: String| div().px(px(8.)).h(px(20.)).flex().items_center().rounded(px(4.)).bg(p.raised).text_size(px(12.)).text_color(p.t2).child(t);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(self.select_field(SelectKind::Instance, "Instance", inst_value, inst_placeholder, inst_options, inst_pos, inst_open, !has_project, cx))
+                        .when_some(meta, |x, (r, v)| x.child(div().flex().gap(px(6.)).child(chip(r)).child(chip(v))))
                 };
+                let cred_seg = ui::seg_track(&p)
+                    .child(ui::seg_option(&p, "cd-adc", "gcloud sign-in", !use_key).on_click(cx.listener(|this, _, _, cx| this.conn_set_cred(false, cx))))
+                    .child(ui::seg_option(&p, "cd-key", "Service-account key", use_key).on_click(cx.listener(|this, _, _, cx| this.conn_set_cred(true, cx))));
+                let toggle = div().flex().justify_end().child(
+                    ui::button(&p, "cd-manual", None, if typed { "Pick from a list" } else { "Type it in instead" }, Variant::Ghost, false).on_click(cx.listener(|this, _, window, cx| this.conn_toggle_manual(window, cx))),
+                );
                 let google = self
-                    .form_section("Google Cloud")
-                    .child(
+                    .form_section("Google account")
+                    .child(div().flex().child(cred_seg))
+                    .when(use_key, |x| {
+                        x.child(ui::labelled(
+                            &p,
+                            "Key file",
+                            div()
+                                .flex()
+                                .gap(px(6.))
+                                .child(div().flex_1().child(mono(&keyfile)))
+                                .child(ui::button(&p, "cd-browse", None, "Browse…", Variant::Outline, false).on_click(cx.listener(|this, _, window, cx| this.conn_browse_key(window, cx)))),
+                        ))
+                        .child(div().text_size(px(12.)).text_color(p.t2).child("Olifant saves the path to this file, never the key inside it."))
+                    })
+                    .when(!use_key, |x| x.child(
                         div()
                             .flex()
                             .items_center()
@@ -865,7 +959,8 @@ impl AppView {
                                 Some(a) => div().flex_1().min_w_0().child("Signed in to gcloud as ").child(div().font_family(theme::MONO).text_size(px(12.5)).child(a.clone())),
                                 None => div().flex_1().min_w_0().text_color(p.t2).child("Not signed in to gcloud. Run gcloud auth login, then reopen this form."),
                             }),
-                    )
+                    ))
+                    .child(toggle)
                     .child(if proj_manual { ui::labelled(&p, "Project", mono(&project)) } else { proj_field.unwrap_or_else(div) })
                     .child(inst);
                 let login_seg = ui::seg_track(&p)
@@ -875,9 +970,34 @@ impl AppView {
                     .form_section("Sign-in")
                     .child(ui::labelled(&p, "Database", mono(&database)))
                     .child(ui::labelled(&p, "Log in with", div().flex().child(login_seg)))
-                    .when(!password_login, |x| x.child(div().text_size(px(12.)).text_color(p.t2).child(match &account { Some(a) => format!("Signs in as {a}. No password is stored."), None => "Signs in with your Google account. No password is stored.".into() })))
+                    .when(!password_login, |x| {
+                        x.child(ui::labelled(&p, "Database user", mono(&user))).child(div().text_size(px(12.)).text_color(p.t2).child(if use_key {
+                            "The service account name without .gserviceaccount.com. No password is stored.".to_string()
+                        } else {
+                            match &account {
+                                Some(a) => format!("Your Google account email. Left blank, it is {a}. No password is stored."),
+                                None => "Your Google account email. No password is stored.".into(),
+                            }
+                        }))
+                    })
                     .when(password_login, |x| x.child(ui::labelled(&p, "User", mono(&user))).child(pw_row).child(self.check_row("cb-pw", "Save password in keychain", None, remember, 0, cx)));
-                let how = self.form_section("How it connects").child(div().text_color(p.t2).child("Olifant connects through the Cloud SQL connector, encrypted, with no proxy to run. Your account needs the Cloud SQL Client role, and Cloud SQL Instance User for IAM login."));
+                let net_opts = vec![
+                    ("Public IP".to_string(), "Over the internet, to the instance's public address".to_string()),
+                    ("Private IP".to_string(), "Inside your VPC network".to_string()),
+                    ("Private Service Connect".to_string(), "Through an endpoint in your own network".to_string()),
+                ];
+                let net_ix = match net_cur {
+                    olifant_connect::IpType::Public => 0,
+                    olifant_connect::IpType::Private => 1,
+                    olifant_connect::IpType::PrivateServiceConnect => 2,
+                };
+                let net_help = ["Works from anywhere. The instance needs a public address.", "This computer must be able to reach the VPC, for example over a VPN.", "Use when the instance is published through Private Service Connect."][net_ix];
+                let net_label = net_opts[net_ix].0.clone();
+                let how = self
+                    .form_section("Network path")
+                    .child(self.select_field(SelectKind::Network, "Reach the instance over", net_label, false, net_opts, Some(net_ix), net_open, false, cx))
+                    .child(div().text_size(px(12.)).text_color(p.t2).child(net_help))
+                    .child(div().text_color(p.t2).child("Encrypted with a short-lived certificate on every path, with no proxy to run. Your account needs the Cloud SQL Client role, and Cloud SQL Instance User for IAM login."));
                 div().flex().flex_col().gap(px(20.)).child(div().flex().flex_wrap().gap(px(20.)).child(google).child(signin)).child(div().flex().flex_wrap().gap(px(20.)).child(how).child(safety))
             }
         };
@@ -886,7 +1006,12 @@ impl AppView {
         let color = d.data.color as usize;
         let errors = d.errors.clone();
         let note = d.note.clone();
-        let can_test = mode == Mode::Direct || (!d.data.project.is_empty() && !d.data.instance.is_empty());
+        let filled = |e: &Entity<InputState>| !e.read(cx).value().trim().is_empty();
+        let typed_inst = d.manual || (matches!(&d.instances, Some(Err(_))) && !d.instances_for.is_empty());
+        let can_test = mode == Mode::Direct
+            || (filled(&d.inputs.project)
+                && if typed_inst { filled(&d.inputs.instance) && filled(&d.inputs.region) } else { !d.data.instance.is_empty() }
+                && (!d.use_key || filled(&d.inputs.keyfile)));
         let testing = matches!(d.test, TestState::Running(_));
         // The test box: four steps, then one line. The engine reports one result, so on a failure the
         // step that failed is worked out from the message.
