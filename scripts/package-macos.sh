@@ -38,10 +38,11 @@ codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 
 DMG="dist/Olifant-$VERSION-macos-$ARCH.dmg"
-STAGE=$(mktemp -d)
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Olifant $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
-rm -rf "$STAGE"
+# Styled drag-to-Applications window, built without Finder or AppleScript.
+VENV=target/dmgvenv
+[ -x "$VENV/bin/dmgbuild" ] || { python3 -m venv "$VENV" && "$VENV/bin/pip" install -q dmgbuild; }
+BG=$(mktemp -d)/background.png
+rsvg-convert -w 660 -h 400 assets/dmg-background.svg -o "$BG"
+"$VENV/bin/dmgbuild" -s scripts/dmg-settings.py -D app="$APP" -D background="$BG" "Olifant $VERSION" "$DMG" >/dev/null
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
 echo "$DMG"

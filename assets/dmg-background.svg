@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="400" viewBox="0 0 660 400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f8fc"/><stop offset="1" stop-color="#e6e9f3"/>
+    </linearGradient>
+  </defs>
+  <rect width="660" height="400" fill="url(#bg)"/>
+  <text x="330" y="62" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#1d2433">Install Olifant</text>
+  <text x="330" y="88" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" fill="#5b6475">Drag Olifant onto the Applications folder</text>
+  <g fill="none" stroke="#3b5bdb" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M268 205 H378"/><path d="M356 183 L380 205 L356 227"/>
+  </g>
+</svg>
