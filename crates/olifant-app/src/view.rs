@@ -230,7 +230,7 @@ impl AppView {
     fn on_event(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             Event::Connected { request, session, server_version, .. } => {
-                if self.conn_test_event(request, Some(session), None, cx) {
+                if self.conn_test_event(request, Some(session), None, Some(server_version.to_string()), cx) {
                     return;
                 }
                 let Screen::Connecting { request: r, profile } = &self.screen else { return };
@@ -273,7 +273,7 @@ impl AppView {
                 self.open_server_or_pending(window, cx);
             }
             Event::ConnectFailed { request, error } => {
-                if self.conn_test_event(request, None, Some(error.to_string()), cx) {
+                if self.conn_test_event(request, None, Some(error.to_string()), None, cx) {
                     return;
                 }
                 let Screen::Connecting { request: r, profile } = &self.screen else { return };
@@ -927,6 +927,12 @@ impl Render for AppView {
             Screen::Connected(_) => self.render_connected(window, cx).into_any_element(),
             _ => self.render_start(window, cx).into_any_element(),
         };
+        // The connections dialog also opens over the start page; the shell draws its own overlays.
+        let start_dialog = match (&self.screen, &self.overlay) {
+            (Screen::Connected(_), _) => None,
+            (_, Some(Overlay::Connections(_))) => Some(self.render_connections_dialog(window, cx)),
+            _ => None,
+        };
         div()
             .id("root")
             .key_context("Olifant")
@@ -960,7 +966,7 @@ impl Render for AppView {
                         .child("PRODUCTION"),
                 )
             })
-            .child(div().flex_1().min_h_0().child(body))
+            .child(div().flex_1().min_h_0().relative().child(body).when(start_dialog.is_some(), |d| d.children(start_dialog)))
     }
 }
 
@@ -1268,7 +1274,7 @@ impl AppView {
         };
         let card_of = |this: &Self, prof: &Profile, n: usize, featured: bool, cx: &mut Context<Self>| -> AnyElement {
             let id = prof.id.clone();
-            let tint = p.conn[(prof.color as usize) % 5];
+            let tint = p.conn[(prof.color as usize).min(11)];
             let is_cloud = matches!(prof.mode, ConnectionMode::CloudSql(_));
             let ping = if is_cloud { None } else { this.probes.get(&id).copied().flatten() };
             let used = this.last_used(&id);
@@ -1344,12 +1350,7 @@ impl AppView {
                     .into_any_element()
             };
             let dim = if featured { 60. } else { 46. };
-            let eye = if ping.is_some() {
-                div().absolute().left(px(dim * 0.417 - 3.)).top(px(dim * 0.396 - 3.)).size(px(if featured { 8. } else { 6. })).rounded_full().bg(p.text)
-            } else {
-                div().absolute().left(px(dim * 0.417 - 5.)).top(px(dim * 0.396 - 4.)).w(px(10.)).h(px(5.)).rounded_b(px(5.)).border_b_2().border_color(p.t3)
-            };
-            let mascot = div().relative().flex_none().size(px(dim)).child(crate::assets::icon("mascot", dim).text_color(tint)).child(eye);
+            let mascot = ui::mascot(&p, tint, dim, ping.is_some());
             let main = div()
                 .id(SharedString::from(format!("name-{}", prof.id)))
                 .flex_1()
@@ -1383,7 +1384,7 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(14.))
-                    .child(div().flex().items_center().gap(px(8.)).child(main).child(actions))
+                    .child(div().flex().flex_wrap().items_center().gap(px(8.)).child(main).child(actions))
                     .child(chips)
                     .into_any_element()
             } else {

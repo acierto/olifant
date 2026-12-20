@@ -323,3 +323,16 @@ pub fn cell_color(p: &Palette, data_type: &str) -> Rgba {
 pub fn mix(base: Rgba, over: Rgba, alpha: f32) -> Rgba {
     Rgba { r: base.r * (1. - alpha) + over.r * alpha, g: base.g * (1. - alpha) + over.g * alpha, b: base.b * (1. - alpha) + over.b * alpha, a: 1. }
 }
+
+/// The mascot tinted with a connection's colour; the eye is open when the server is reachable and a
+/// closed arc when it is not.
+pub fn mascot(p: &Palette, tint: Rgba, dim: f32, online: bool) -> Div {
+    let dot = if dim >= 56. { 8. } else if dim >= 40. { 6. } else { 4. };
+    let eye = if online {
+        div().absolute().left(px(dim * 0.417 - dot / 2.)).top(px(dim * 0.396 - dot / 2.)).size(px(dot)).rounded_full().bg(p.text)
+    } else {
+        let w = dot + 4.;
+        div().absolute().left(px(dim * 0.417 - w / 2.)).top(px(dim * 0.396 - w / 4.)).w(px(w)).h(px(w / 2.)).rounded_b(px(w / 2.)).border_b_2().border_color(p.t3)
+    };
+    div().relative().flex_none().size(px(dim)).child(crate::assets::icon("mascot", dim).text_color(tint)).child(eye)
+}

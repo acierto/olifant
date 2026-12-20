@@ -80,3 +80,21 @@ fn editing_keeps_the_profile_id() {
     f.name = "Renamed".into();
     assert_eq!(f.to_profile().unwrap().id, p.id);
 }
+
+#[test]
+fn pasted_url_fills_the_parts() {
+    use olifant_app::form::{parse_pg_url, without_password};
+    let u = parse_pg_url("postgres://ann:s3cret@db.example.com:6543/shop?sslmode=require").unwrap();
+    assert_eq!(u.user.as_deref(), Some("ann"));
+    assert_eq!(u.password.as_deref(), Some("s3cret"));
+    assert_eq!(u.host, "db.example.com");
+    assert_eq!(u.port.as_deref(), Some("6543"));
+    assert_eq!(u.database.as_deref(), Some("shop"));
+    assert_eq!(u.ssl_mode, Some(olifant_connect::SslMode::Require));
+    assert_eq!(without_password("postgres://ann:s3cret@db.example.com:6543/shop"), "postgres://ann@db.example.com:6543/shop");
+    let bare = parse_pg_url("postgresql://localhost").unwrap();
+    assert_eq!((bare.host.as_str(), bare.port, bare.user), ("localhost", None, None));
+    assert!(parse_pg_url("mysql://x").is_none());
+    assert!(parse_pg_url("postgres://").is_none());
+    assert!(parse_pg_url("postgres://a b@c").is_none());
+}

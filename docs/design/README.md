@@ -34,3 +34,9 @@ Start page follows the later split design (hero panel, feature card, "Other conn
 Not built, because the spec marks them "not designed yet" (needs a decision): connection failure display, Read-only and Production behaviour, open transaction on close, statement error display, large result paging, Explain on data-changing statements, creating objects, review wording for other statements, other plan findings.
 
 Still to verify by hand in both themes: dark screens other than the shell and start page, keyboard navigation of menus and palette, Test button result text, in-row delete confirm, narrow-window wrap, timestamp fraction dimming.
+
+## Connections dialog and colours (second Redesign file)
+
+Built from `Postgres viewer UI screens - Redesign Olifant client (1).html`: sectioned dialog (Server, Sign-in, Encryption, Safety; Google Cloud, Sign-in, How it connects), pasted-URL fill-in (`form::parse_pg_url`), SSL dropdown with explanations, show/hide password, step-by-step test box, footer bar with "Unsaved changes", mascot rows in the list, 12 connection colours (stored indexes 0 to 4 keep their old meaning; 5 to 11 are new). The dialog now also opens over the start page.
+
+Differences: the test box steps are worked out from the one result the engine reports (on failure the failing step is guessed from the message); the Cloud SQL project is a dropdown only when `gcloud projects list` works, otherwise a text field; dropdowns do not yet move with the arrow keys.

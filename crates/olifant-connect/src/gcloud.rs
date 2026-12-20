@@ -7,6 +7,8 @@ use std::process::Command;
 pub struct InstanceInfo {
     pub name: String,
     pub region: String,
+    /// Like `PostgreSQL 16`.
+    pub version: String,
 }
 
 /// A project id is lowercase letters, digits and hyphens (older ones also have `:` and `.`).
@@ -46,8 +48,21 @@ pub fn list_instances(project: &str) -> Result<Vec<InstanceInfo>, String> {
         .map(|a| {
             a.iter()
                 .filter(|i| i["databaseVersion"].as_str().is_some_and(|d| d.starts_with("POSTGRES")))
-                .filter_map(|i| Some(InstanceInfo { name: i["name"].as_str()?.to_string(), region: i["region"].as_str()?.to_string() }))
+                .filter_map(|i| {
+                    let v = i["databaseVersion"].as_str()?;
+                    let num = v.trim_start_matches("POSTGRES_");
+                    Some(InstanceInfo { name: i["name"].as_str()?.to_string(), region: i["region"].as_str()?.to_string(), version: format!("PostgreSQL {num}") })
+                })
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// Ids of the projects the signed-in account can see.
+pub fn list_projects() -> Result<Vec<String>, String> {
+    let text = gcloud("projects list --format=json")?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut ids: Vec<String> = v.as_array().map(|a| a.iter().filter_map(|p| p["projectId"].as_str().map(str::to_string)).collect()).unwrap_or_default();
+    ids.sort();
+    Ok(ids)
 }

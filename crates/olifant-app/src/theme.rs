@@ -45,7 +45,7 @@ pub struct Palette {
     /// Dialog and menu shadow colour.
     pub shadow: Rgba,
     /// The five connection colours: teal, blue, violet, amber, red.
-    pub conn: [Rgba; 5],
+    pub conn: [Rgba; 12],
 }
 
 pub fn light() -> Palette {
@@ -80,7 +80,7 @@ pub fn light() -> Palette {
         teal: rgb(0x0E9F6E),
         scrim: rgba(0x14182861),
         shadow: rgba(0x14182838),
-        conn: [rgb(0x0E9F6E), rgb(0x2563EB), rgb(0x7C3AED), rgb(0xD97706), rgb(0xDC2626)],
+        conn: [rgb(0x0E9F6E), rgb(0x2563EB), rgb(0x7C3AED), rgb(0xD97706), rgb(0xDC2626), rgb(0xEA580C), rgb(0x65A30D), rgb(0x0891B2), rgb(0x4F46E5), rgb(0xDB2777), rgb(0x92400E), rgb(0x475569)],
     }
 }
 
@@ -116,6 +116,23 @@ pub fn dark() -> Palette {
         teal: rgb(0x34D399),
         scrim: rgba(0x0000008C),
         shadow: rgba(0x0000008C),
-        conn: [rgb(0x34D399), rgb(0x6AA7FF), rgb(0xA78BFA), rgb(0xFBBF24), rgb(0xF87171)],
+        conn: [rgb(0x34D399), rgb(0x6AA7FF), rgb(0xA78BFA), rgb(0xFBBF24), rgb(0xF87171), rgb(0xFB923C), rgb(0xA3E635), rgb(0x22D3EE), rgb(0x818CF8), rgb(0xF472B6), rgb(0xD6A26B), rgb(0x94A3B8)],
     }
 }
+
+/// Connection colours as the picker shows them, in the design's order: (stored index, name).
+/// Indexes 0 to 4 keep the meaning older profiles saved (teal, blue, violet, amber, red).
+pub const CONN_COLORS: [(usize, &str); 12] = [
+    (4, "Red"),
+    (5, "Orange"),
+    (3, "Amber"),
+    (6, "Lime"),
+    (0, "Teal"),
+    (7, "Cyan"),
+    (1, "Blue"),
+    (8, "Indigo"),
+    (2, "Violet"),
+    (9, "Pink"),
+    (10, "Brown"),
+    (11, "Slate"),
+];

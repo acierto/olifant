@@ -23,7 +23,7 @@ pub struct FormData {
     pub remember_password: bool,
     pub read_only: bool,
     pub production: bool,
-    /// Connection colour index (0 teal, 1 blue, 2 violet, 3 amber, 4 red).
+    /// Connection colour index (0 teal, 1 blue, 2 violet, 3 amber, 4 red, 5 orange, 6 lime, 7 cyan, 8 indigo, 9 pink, 10 brown, 11 slate).
     pub color: u8,
     // Direct
     pub host: String,
@@ -193,4 +193,73 @@ impl FormData {
 fn uuid_like() -> String {
     // Profile::new_direct makes a proper random id; reuse it rather than adding a dependency.
     Profile::new_direct("x", "x").id
+}
+
+/// The parts of a pasted `postgres://` URL.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UrlParts {
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub host: String,
+    pub port: Option<String>,
+    pub database: Option<String>,
+    pub ssl_mode: Option<SslMode>,
+}
+
+/// Reads a `postgres://user:password@host:port/database?sslmode=mode` URL; `None` when the text is
+/// not one. The password never stays in the URL text the form keeps: see [`UrlParts::without_password`].
+pub fn parse_pg_url(text: &str) -> Option<UrlParts> {
+    let t = text.trim();
+    let rest = t.strip_prefix("postgresql://").or_else(|| t.strip_prefix("postgres://"))?;
+    if rest.is_empty() || rest.contains(char::is_whitespace) {
+        return None;
+    }
+    let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (auth, hostpart) = match rest.rsplit_once('@') {
+        Some((a, h)) => (Some(a), h),
+        None => (None, rest),
+    };
+    let (hostport, database) = match hostpart.split_once('/') {
+        Some((h, d)) => (h, (!d.is_empty()).then(|| d.to_string())),
+        None => (hostpart, None),
+    };
+    let (host, port) = match hostport.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => (h, Some(p.to_string())),
+        _ => (hostport, None),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    let (user, password) = match auth {
+        Some(a) => match a.split_once(':') {
+            Some((u, p)) => ((!u.is_empty()).then(|| u.to_string()), Some(p.to_string())),
+            None => ((!a.is_empty()).then(|| a.to_string()), None),
+        },
+        None => (None, None),
+    };
+    let ssl_mode = query.split('&').find_map(|kv| kv.strip_prefix("sslmode=")).and_then(|m| match m {
+        "disable" => Some(SslMode::Disable),
+        "prefer" => Some(SslMode::Prefer),
+        "require" => Some(SslMode::Require),
+        "verify-ca" => Some(SslMode::VerifyCa),
+        "verify-full" => Some(SslMode::VerifyFull),
+        _ => None,
+    });
+    Some(UrlParts { user, password, host: host.to_string(), port, database, ssl_mode })
+}
+
+/// `text` with the password between `user:` and `@` removed.
+pub fn without_password(text: &str) -> String {
+    let t = text.trim();
+    let Some(i) = t.find("://") else { return t.to_string() };
+    let (scheme, rest) = t.split_at(i + 3);
+    let at = match rest.rfind('@') {
+        Some(a) => a,
+        None => return t.to_string(),
+    };
+    let (auth, tail) = rest.split_at(at);
+    match auth.split_once(':') {
+        Some((u, _)) => format!("{scheme}{u}{tail}"),
+        None => t.to_string(),
+    }
 }

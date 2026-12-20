@@ -38,8 +38,8 @@ impl AppView {
     pub(crate) fn conn_color(&self) -> Rgba {
         let p = self.pal;
         match &self.screen {
-            Screen::Connected(c) => p.conn[(c.profile.color as usize).min(4)],
-            Screen::Connecting { profile, .. } | Screen::Password { profile } => p.conn[(profile.color as usize).min(4)],
+            Screen::Connected(c) => p.conn[(c.profile.color as usize).min(11)],
+            Screen::Connecting { profile, .. } | Screen::Password { profile } => p.conn[(profile.color as usize).min(11)],
             _ => p.line,
         }
     }
@@ -457,17 +457,13 @@ impl AppView {
                                 d.child(
                                     div()
                                         .id(("dots", ix))
-                                        .absolute()
-                                        .right(px(2.))
-                                        .top(px(1.))
+                                        .flex_none()
                                         .size(px(22.))
                                         .rounded(px(5.))
-                                        .flex()
                                         .items_center()
                                         .justify_center()
-                                        .bg(p.raised)
-                                        .invisible()
-                                        .group_hover(group_name.clone(), |d| d.visible())
+                                        .hidden()
+                                        .group_hover(group_name.clone(), |d| d.flex())
                                         .hover(|d| d.bg(p.line))
                                         .child(crate::assets::icon("more", 14.).text_color(p.t2))
                                         .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
