@@ -369,7 +369,7 @@ impl AppView {
             this.gbtn((key, id as usize), icon, label, style, disabled)
         };
         let run = tb_btn(self, "run", Some("play"), "Run", GBtn::Primary, !connected || running).child(
-            div().text_size(px(11.)).opacity(0.8).child("⌘↵"),
+            div().text_size(px(11.)).opacity(0.8).child(ui::keys("⌘↵")),
         );
         let run = if !connected || running { run } else { run.on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::Current, window, cx))) };
         let cancel = tb_btn(self, "cancel", None, "Cancel", GBtn::Ghost, !running);

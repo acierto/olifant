@@ -164,6 +164,18 @@ impl AppView {
         let quick = input(window, cx, "Find an object (fuzzy)", "");
         let password_input = cx.new(|cx| InputState::new(window, cx).placeholder("Password").masked(true));
         let profile_filter = input(window, cx, "Filter connections", "");
+        // Enter in the password prompt connects, like the Connect button.
+        cx.subscribe_in(&password_input, window, |this, input, ev: &gpui_kit::component::input::InputEvent, _w, cx| {
+            if let gpui_kit::component::input::InputEvent::PressEnter { .. } = ev
+                && let Screen::Password { profile } = &this.screen
+            {
+                let (prof, pw) = (profile.clone(), input.read(cx).value().to_string());
+                if !pw.is_empty() {
+                    this.connect_profile(prof, Some(pw), cx);
+                }
+            }
+        })
+        .detach();
         cx.subscribe_in(&profile_filter, window, |_, _, ev: &gpui_kit::component::input::InputEvent, _w, cx| {
             if matches!(ev, gpui_kit::component::input::InputEvent::Change) {
                 cx.notify();
@@ -1151,7 +1163,7 @@ impl AppView {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().px(px(5.)).rounded(px(4.)).border_1().border_color(white(0.2)).bg(white(0.08)).text_size(px(11.)).text_color(white(0.82)).child(k.to_string()))
+                .child(div().px(px(5.)).rounded(px(4.)).border_1().border_color(white(0.2)).bg(white(0.08)).text_size(px(11.)).text_color(white(0.82)).child(ui::keys(k)))
                 .child(div().text_size(px(12.)).text_color(white(0.7)).child(t.to_string()))
         };
         let _ = p;

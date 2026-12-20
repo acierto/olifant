@@ -142,6 +142,23 @@ pub fn banner(p: &Palette) -> Div {
     div().flex().items_center().gap(px(10.)).px(px(12.)).py(px(9.)).rounded(px(8.)).bg(p.sel).text_color(p.text)
 }
 
+/// A shortcut as the platform writes it: ⌘ and ⇧ on macOS, Ctrl and Shift elsewhere
+/// (the handlers already accept Ctrl there).
+pub fn keys(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '⌘' => out.push_str("Ctrl+"),
+            '⇧' => out.push_str("Shift+"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// A bordered shortcut hint, 11 px text-3.
 pub fn kbd(p: &Palette, text: &str) -> Div {
     div()
@@ -151,7 +168,7 @@ pub fn kbd(p: &Palette, text: &str) -> Div {
         .border_color(p.line)
         .text_size(px(11.))
         .text_color(p.t3)
-        .child(text.to_string())
+        .child(keys(text))
 }
 
 /// A 12 px weight 600 section label in text-2.

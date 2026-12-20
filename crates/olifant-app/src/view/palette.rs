@@ -230,7 +230,7 @@ impl AppView {
                         .child(crate::assets::icon("chev-r", 12.).text_color(p.accent))
                         .child(div().child(l))
                         .child(div().flex_1())
-                        .when(!keys.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(p.t3).child(keys))),
+                        .when(!keys.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(p.t3).child(ui::keys(keys)))),
                 );
                 ix += 1;
             }
