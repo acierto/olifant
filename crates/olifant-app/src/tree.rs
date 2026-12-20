@@ -244,6 +244,41 @@ impl Tree {
         vec![Request::Schemas { db: db.to_string(), refresh: false }, Request::DbExtras { db: db.to_string(), refresh: false }]
     }
 
+    /// Let go of the connection to `db` (the user chose Disconnect). The profile's own
+    /// database stays: the server-level lists are read through it.
+    pub fn disconnect_database(&mut self, db: &str) -> bool {
+        if db == self.current_db || !self.connected.remove(db) {
+            return false;
+        }
+        let key = Tree::db_key(db);
+        if self.selected.as_deref().is_some_and(|s| s.starts_with(&format!("{key}/"))) {
+            self.selected = Some(key.clone());
+        }
+        if let Some(n) = self.find_mut(&key) {
+            n.detail = None;
+            n.children.clear();
+            n.load = Load::Idle;
+            n.expanded = false;
+        }
+        true
+    }
+
+    /// Whether `db` is the one the connection profile names.
+    pub fn is_main_database(&self, db: &str) -> bool {
+        db == self.current_db
+    }
+
+    /// Open the connection to `db` again and read its schemas anew.
+    pub fn reconnect_database(&mut self, db: &str) -> Vec<Request> {
+        if db == self.current_db {
+            let key = Tree::db_key(db);
+            self.mark_loading(&key);
+            return vec![Request::Schemas { db: db.to_string(), refresh: true }, Request::DbExtras { db: db.to_string(), refresh: true }];
+        }
+        self.disconnect_database(db);
+        self.connect_database(db)
+    }
+
     // ---- lookup -----------------------------------------------------------
 
     fn find_mut(&mut self, key: &str) -> Option<&mut Node> {

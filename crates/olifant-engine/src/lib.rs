@@ -306,6 +306,16 @@ impl Handle {
         }
     }
 
+    /// Drop the session's own connection to one database (the user chose Disconnect or
+    /// Reconnect on it). The next request for that database opens a fresh connection.
+    pub fn close_database(&self, session: SessionId, database: &str) {
+        let Some(s) = self.session(session) else { return };
+        let db = database.to_string();
+        self.rt.spawn(async move {
+            s.catalogs.lock().await.remove(&db);
+        });
+    }
+
     /// Databases of the server.
     pub fn load_databases(&self, session: SessionId, refresh: bool) {
         self.with_catalog(session, None, move |this, cat| async move {

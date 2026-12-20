@@ -18,6 +18,8 @@ pub(crate) enum Act {
     RenameConnection,
     Disconnect,
     ConnectDb(String),
+    DisconnectDb(String),
+    ReconnectDb(String),
     Copy(String),
     Rename(String),
     Drop(String),
@@ -176,6 +178,10 @@ impl AppView {
                 items.push(item("Open overview", Act::Open(key.into())));
                 if c.tree.is_connected(&db) {
                     items.push(item("New console", Act::NewConsole));
+                    items.push(item("Reconnect", Act::ReconnectDb(db.clone())));
+                    let mut d = item("Disconnect", Act::DisconnectDb(db.clone()));
+                    d.disabled = c.tree.is_main_database(&db).then_some("main database");
+                    items.push(d);
                 } else {
                     items.push(item("Connect", Act::ConnectDb(db)));
                 }
@@ -280,6 +286,23 @@ impl AppView {
                 };
                 self.dispatch(reqs);
                 self.set_status(format!("Connected to {db}"));
+            }
+            Act::DisconnectDb(db) => {
+                let done = self.connected_mut().is_some_and(|c| c.tree.disconnect_database(&db));
+                if done {
+                    if let Screen::Connected(c) = &self.screen {
+                        self.handle.close_database(c.session, &db);
+                    }
+                    self.set_status(format!("Disconnected from {db}"));
+                }
+            }
+            Act::ReconnectDb(db) => {
+                if let Screen::Connected(c) = &self.screen {
+                    self.handle.close_database(c.session, &db);
+                }
+                let reqs = self.connected_mut().map(|c| c.tree.reconnect_database(&db)).unwrap_or_default();
+                self.dispatch(reqs);
+                self.set_status(format!("Reconnected to {db}"));
             }
             Act::Copy(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));

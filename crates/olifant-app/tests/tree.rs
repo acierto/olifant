@@ -264,3 +264,25 @@ fn reveal_opens_every_ancestor_and_selects_the_object() {
     assert!(!t.reveal_object("app", 999), "unknown objects are not found");
     assert!(!t.reveal_object("other", 11), "oids are per database");
 }
+
+#[test]
+fn a_database_can_be_disconnected_and_reconnected() {
+    let mut t = loaded();
+    let k = Tree::db_key("other");
+    t.connect_database("other");
+    t.set_schemas("other", Ok(&[]));
+    assert!(t.is_connected("other"));
+    // Disconnect: the node goes back to "not connected" and forgets what it had read.
+    assert!(t.disconnect_database("other"));
+    assert!(!t.is_connected("other"));
+    let n = t.find(&k).unwrap();
+    assert!(n.detail.is_none() && n.children.is_empty() && !n.expanded);
+    assert_eq!(n.load, Load::Idle);
+    // Reconnect opens it again and asks for fresh schemas.
+    assert_eq!(t.reconnect_database("other").len(), 2);
+    assert!(t.is_connected("other"));
+    // The profile's own database cannot be disconnected, but can be re-read.
+    assert!(!t.disconnect_database("app"));
+    assert!(t.is_connected("app"));
+    assert_eq!(t.reconnect_database("app"), vec![Request::Schemas { db: "app".into(), refresh: true }, Request::DbExtras { db: "app".into(), refresh: true }]);
+}
