@@ -9,13 +9,13 @@ This guide explains how to get a change from an idea to a merged pull request.
 - **Report a bug.** See [Reporting bugs](#reporting-bugs).
 - **Fix an issue.** Issues labelled [`good first issue`](https://github.com/acierto/olifant/labels/good%20first%20issue) are small and well described. [`help wanted`](https://github.com/acierto/olifant/labels/help%20wanted) issues are larger, and a maintainer has agreed they should be done.
 - **Improve the documentation.** Every file on GitHub has an edit (pencil) button. Fixing one unclear sentence is a real contribution.
-- **Propose a feature or a design change.** Start a thread in [Discussions](https://github.com/acierto/olifant/discussions).
+- **Propose a feature or a design change.** Open an [issue](https://github.com/acierto/olifant/issues/new) describing it.
 - **Test on your platform.** Olifant runs on macOS, Linux and Windows. Reports from Linux and Windows are especially useful.
 - **Review pull requests.** Trying someone's branch and saying what you saw helps maintainers a lot.
 
 ## Before you start
 
-1. **Search first.** Check [open issues](https://github.com/acierto/olifant/issues) and discussions in case someone is already on it.
+1. **Search first.** Check [open issues](https://github.com/acierto/olifant/issues) in case someone is already on it.
 2. **Small fixes can go straight to a pull request.** Bug fixes, typos and small improvements do not need permission.
 3. **Talk first for anything larger.** Open an issue or a discussion before you write code if your change adds a feature, changes how the interface looks or behaves, adds a dependency, or touches several crates. A few minutes of discussion is much cheaper than a pull request that cannot be merged.
 4. **Say you are taking it.** Leave a comment on the issue so two people do not do the same work. If you stop, say so; nobody will mind.
@@ -144,4 +144,4 @@ By contributing, you agree that your contributions are released under the same l
 
 ## Getting help
 
-Stuck on the build, or unsure where a change belongs? Ask in [Discussions](https://github.com/acierto/olifant/discussions). Questions are welcome, and a half-finished draft pull request is a fine way to ask one.
+Stuck on the build, or unsure where a change belongs? Ask by opening an [issue](https://github.com/acierto/olifant/issues/new). Questions are welcome, and a half-finished draft pull request is a fine way to ask one.
