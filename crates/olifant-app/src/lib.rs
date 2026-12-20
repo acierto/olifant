@@ -10,4 +10,5 @@ pub mod structure;
 pub mod theme;
 pub mod tree;
 pub mod view;
+pub mod about;
 pub mod assets;

@@ -7,7 +7,7 @@ use olifant_connect::{KeychainStore, ProfileStore, default_profiles_path};
 use olifant_engine::Engine;
 use std::sync::Arc;
 
-actions!(olifant, [Quit, Hide, HideOthers, Minimize, Zoom, OpenWebsite, OpenIssues]);
+actions!(olifant, [Quit, Hide, HideOthers, Minimize, Zoom, OpenWebsite, OpenIssues, About]);
 
 const REPO: &str = "https://github.com/acierto/olifant";
 
@@ -17,6 +17,15 @@ fn install_menus(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &OpenWebsite, cx| cx.open_url(REPO));
+    cx.on_action(|_: &About, cx| {
+        let opts = WindowOptions {
+            titlebar: Some(TitlebarOptions { title: Some("About Olifant".into()), ..Default::default() }),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(380.), px(330.)), cx))),
+            is_resizable: false,
+            ..Default::default()
+        };
+        gpui_kit::open_window(opts, cx, |_, cx| cx.new(|_| olifant_app::about::AboutView::new())).detach_and_log_err(cx);
+    });
     cx.on_action(|_: &OpenIssues, cx| cx.open_url(&format!("{REPO}/issues")));
     cx.on_action(|_: &Minimize, cx| {
         if let Some(w) = cx.active_window() {
@@ -36,7 +45,7 @@ fn install_menus(cx: &mut App) {
     ]);
     cx.set_menus(vec![
         Menu::new("Olifant").items([
-            MenuItem::action("About Olifant", OpenWebsite),
+            MenuItem::action("About Olifant", About),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
