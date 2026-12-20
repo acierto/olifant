@@ -1,6 +1,6 @@
 # Olifant
 
-A standalone desktop Postgres client written in Rust. See `docs/architecture.md` for the design and
+A standalone desktop Postgres client written in Rust. Website: <https://acierto.github.io/olifant/>. Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). See `docs/architecture.md` for the design and
 `docs/design/ui-screens.html` for the UI prototype. Planning lives in `openspec/`.
 
 Milestone 1 (connect and browse) is in this repository: connection profiles with keychain storage,

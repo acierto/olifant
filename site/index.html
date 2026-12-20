@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olifant: a native Postgres client</title>
+<meta name="description" content="Olifant is a free, open source desktop client for PostgreSQL. Browse schemas, run queries, read plans and edit data, with every change shown as SQL before it runs.">
+<meta property="og:title" content="Olifant: the Postgres client that never forgets">
+<meta property="og:description" content="A native desktop client for PostgreSQL for macOS, Linux and Windows.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#141926">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter.woff2") format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:100 800;font-display:swap;src:url("fonts/jetbrains-mono.woff2") format('woff2')}
+body{margin:0}
+.site{color-scheme:light;--bg:#FFFFFF;--surface:#F4F6FB;--raised:#E8ECF5;--line:#DCE1EC;--line2:#EBEEF5;--text:#1B1F27;--t2:#545D6C;--t3:#626B7A;--accent:#2563EB;--afg:#FFFFFF;--sel:rgba(37,99,235,.12);--green:#177A3E;--gbg:rgba(23,122,62,.10);--amber:#8A5A00;--abg:rgba(230,160,0,.20);--red:#C4332B;--purple:#7A3EC8;--shadow:0 16px 48px rgba(20,24,40,.22);--c-db:#0891B2;--c-schema:#C76A00;--c-table:#2563EB;--c-view:#7C3AED;--c-fn:#0E9F6E;--c-seq:#EA580C;--c-num:#1D4ED8;--c-date:#0F766E;--k-red:#DC2626;--k-orange:#EA580C;--k-amber:#D97706;--k-lime:#65A30D;--k-teal:#0E9F6E;--k-cyan:#0891B2;--k-blue:#2563EB;--k-indigo:#4F46E5;--k-violet:#7C3AED;--k-pink:#DB2777;--k-brown:#92400E;--k-slate:#475569;font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.55;color:var(--text);background:var(--bg);font-variant-numeric:tabular-nums}
+.site.dark{color-scheme:dark;--bg:#0E1118;--surface:#141824;--raised:#1E2433;--line:#272E3F;--line2:#1B2130;--text:#E4E7EC;--t2:#A6AEBD;--t3:#8C95A6;--accent:#6AA7FF;--afg:#0E1014;--sel:rgba(106,167,255,.18);--green:#62D08B;--gbg:rgba(98,208,139,.12);--amber:#F2B759;--abg:rgba(242,183,89,.18);--red:#FF8080;--purple:#C59BFF;--shadow:0 16px 48px rgba(0,0,0,.55);--c-db:#4FD1E8;--c-schema:#F2B759;--c-table:#6AA7FF;--c-view:#B794FF;--c-fn:#4ADE9A;--c-seq:#FB923C;--c-num:#8AB8FF;--c-date:#5EEAD4;--k-red:#F87171;--k-orange:#FB923C;--k-amber:#FBBF24;--k-lime:#A3E635;--k-teal:#34D399;--k-cyan:#22D3EE;--k-blue:#6AA7FF;--k-indigo:#818CF8;--k-violet:#A78BFA;--k-pink:#F472B6;--k-brown:#D6A26B;--k-slate:#94A3B8;}
+.cx-red{--cc:var(--k-red)}.cx-orange{--cc:var(--k-orange)}.cx-amber{--cc:var(--k-amber)}.cx-lime{--cc:var(--k-lime)}.cx-teal{--cc:var(--k-teal)}.cx-cyan{--cc:var(--k-cyan)}.cx-blue{--cc:var(--k-blue)}.cx-indigo{--cc:var(--k-indigo)}.cx-violet{--cc:var(--k-violet)}.cx-pink{--cc:var(--k-pink)}.cx-brown{--cc:var(--k-brown)}.cx-slate{--cc:var(--k-slate)}
+.site a{color:var(--accent);text-decoration:none}.site a:hover{text-decoration:underline}
+.site button{font:inherit;color:inherit;cursor:pointer}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.ic{width:16px;height:16px;flex:none}
+kbd{font-family:inherit;font-size:11px;color:var(--t3);padding:1px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;box-sizing:border-box;padding:0 18px;border:1px solid transparent;border-radius:6px;background:none;font-size:15px;font-weight:600;white-space:nowrap}
+.site .btn.p{background:var(--accent);color:var(--afg)}.site .btn.o{background:var(--bg);border-color:var(--line);color:var(--text)}.site .btn.o:hover{border-color:var(--accent)}
+.btn.sm{height:32px;padding:0 12px;font-size:13px}
+.site .gh{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px;background:none;border:0;border-radius:6px;font-size:14px;font-weight:500;color:var(--t2)}.site .gh:hover{background:var(--raised);color:var(--text)}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:4px;background:var(--raised);font-size:12px;font-weight:500;color:var(--t2);white-space:nowrap}.chip.ok{background:var(--gbg);color:var(--green)}.chip.prod{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
+.cdot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.emb{flex:none;width:40px;height:40px}.emb .e-ear{fill:var(--cc);fill-opacity:.3}.emb .e-line{fill:none;stroke:var(--cc);stroke-width:13;stroke-linecap:round}.emb .e-ring{fill:var(--card,var(--bg));stroke:var(--cc);stroke-width:13}.emb .e-open{fill:var(--eye,var(--text))}
+.tk-k{color:var(--accent)}.tk-s{color:var(--green)}.tk-c{color:var(--t3)}.tk-f{color:var(--purple)}.tk-m{color:var(--amber)}
+.slab{margin:0;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--t3)}
+.code{border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:hidden}.code-h{display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--t3)}.code pre{margin:0;padding:12px 14px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;line-height:21px;overflow-x:auto;color:var(--text)}
+
+.site{min-height:900px}
+.wrap{box-sizing:border-box;max-width:1240px;margin:0 auto;padding:0 40px}
+.dk{position:relative;overflow:hidden;color:#F2F5FA;background:radial-gradient(52% 60% at 96% 70%,rgba(74,126,220,.5),transparent 72%),radial-gradient(40% 56% at 0% 100%,rgba(124,58,237,.34),transparent 70%),radial-gradient(34% 40% at 4% 0%,rgba(14,159,110,.18),transparent 70%),linear-gradient(160deg,#141926,#0B0E15)}
+.dk-art{position:absolute;inset:0;width:100%;height:100%}
+.dk .wrap{position:relative}
+.nav{display:flex;align-items:center;gap:4px;height:72px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:22px;font-size:17px;font-weight:600;letter-spacing:.01em}
+.site .nl{height:34px;padding:0 12px;border:0;border-radius:6px;background:none;font-size:14px;font-weight:500;color:rgba(255,255,255,.8)}
+.site .nl:hover{background:rgba(255,255,255,.1);color:#fff}
+.site .dk .gh{color:rgba(255,255,255,.8)}.site .dk .gh:hover{background:rgba(255,255,255,.1);color:#fff}
+.site .dk .btn.p{background:#6AA7FF;color:#0E1014}.site .dk .btn.p:hover{background:#8ABBFF}
+.site .dk .btn.o{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.24);color:#fff}.site .dk .btn.o:hover{border-color:#6AA7FF}
+.hero-row{display:flex;flex-wrap:wrap;align-items:center;gap:56px;padding:44px 0 84px}
+.hero-l{flex:1 1 400px;min-width:0}
+.prompt{margin:0 0 18px;font-size:13.5px;color:rgba(255,255,255,.62)}.prompt b{font-weight:500;color:#4ADE9A}
+.caret{display:inline-block;width:8px;height:16px;margin-left:4px;vertical-align:-3px;background:#6AA7FF;animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.caret{animation:none}}
+.hero-l h1{margin:0;font-size:58px;line-height:1.06;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
+.hl{color:#8ABBFF}
+.rows{margin:14px 0 0;font-size:13px;color:rgba(255,255,255,.45)}
+.sub{margin:22px 0 0;max-width:500px;font-size:18px;line-height:1.55;color:rgba(255,255,255,.8)}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.fine{display:flex;flex-wrap:wrap;gap:8px 18px;margin:22px 0 0;font-size:13px;color:rgba(255,255,255,.62)}.fine span{display:inline-flex;align-items:center;gap:6px}.fine .ic{width:14px;height:14px;color:#4ADE9A}
+.mock{flex:1.25 1 560px;min-width:0;border:1px solid rgba(255,255,255,.2);border-radius:10px;overflow:hidden;background:var(--bg);color:var(--text);font-size:12px;line-height:1.4;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.mk-bar{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--line)}
+.mk-bar .emb{width:20px;height:20px;--card:var(--surface)}
+.mk-search{display:flex;align-items:center;gap:6px;flex:0 1 240px;height:24px;margin-left:auto;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--t3)}.mk-search .ic{width:13px;height:13px}
+.mk-strip{height:3px;background:var(--k-teal)}
+.mk-body{display:flex;height:372px}
+.mk-tree{flex:none;width:172px;box-sizing:border-box;padding:8px 6px;border-right:1px solid var(--line);background:var(--surface);overflow:hidden}
+.tr{display:flex;align-items:center;gap:5px;height:24px;padding-right:6px;border-radius:4px;white-space:nowrap}.tr .ic{width:14px;height:14px}.tr .cv{width:11px;height:11px;color:var(--t3)}.tr.on{background:var(--sel);box-shadow:inset 0 0 0 1.5px var(--accent)}.tr .n{margin-left:auto;font-size:11px;color:var(--t3)}
+.k-server{color:var(--k-teal)}.k-db{color:var(--c-db)}.k-schema{color:var(--c-schema)}.k-table{color:var(--c-table)}.k-view{color:var(--c-view)}.k-fn{color:var(--c-fn)}
+.mk-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.mk-tabs{display:flex;height:32px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mk-tab{display:flex;align-items:center;gap:6px;padding:0 12px;border-right:1px solid var(--line);color:var(--t2)}.mk-tab .ic{width:13px;height:13px}.mk-tab.on{background:var(--bg);color:var(--text);box-shadow:inset 0 2px 0 var(--c-table)}
+.mk-tool{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;overflow:hidden;border-bottom:1px solid var(--line)}
+.mk-btn{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:5px;background:var(--raised);font-weight:500;white-space:nowrap}.mk-btn.p{background:var(--accent);color:var(--afg)}.mk-btn .ic{width:12px;height:12px}
+.pill{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;background:var(--abg);color:var(--amber);font-weight:500;white-space:nowrap}
+.mk-grid{flex:1;min-height:0;overflow:hidden}
+.g{width:100%;border-collapse:collapse;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11.5px}
+.g th,.g td{height:27px;padding:0 10px;border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);text-align:left;white-space:nowrap;font-weight:400}
+.g th{background:var(--surface);color:var(--t2);font-weight:500}.g th small{margin-left:6px;font-size:10.5px;color:var(--t3)}
+.g .rn{width:30px;padding:0 8px;text-align:right;background:var(--surface);color:var(--t3)}
+.g .num{color:var(--c-num)}.g .dt{color:var(--c-date)}
+.g .ed{background:var(--abg)}.g .sl{box-shadow:inset 0 0 0 2px var(--accent)}
+.g .ins td{background:var(--gbg)}.g .del td{color:var(--red);text-decoration:line-through}
+.mk-status{display:flex;align-items:center;gap:12px;height:26px;padding:0 12px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--k-teal) 9%,var(--surface));font-size:11px;color:var(--t2)}
+.sec{padding:92px 0}.sec.alt{background:var(--surface);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sec h2{margin:10px 0 12px;max-width:760px;font-size:36px;line-height:1.18;font-weight:600;letter-spacing:-.015em;text-wrap:balance}
+.lead{margin:0;max-width:640px;font-size:17px;color:var(--t2)}
+.q{margin-top:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.q-sql{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--surface);font-size:13px}.q-sql .ic{width:14px;height:14px;color:var(--c-fn)}
+.q-h,.q-r{display:grid;grid-template-columns:48px minmax(200px,260px) minmax(0,1fr) minmax(300px,400px)}
+.q-h{border-bottom:1px solid var(--line);background:var(--surface);font-size:12px;color:var(--t2)}.q-h>div{padding:8px 16px;border-right:1px solid var(--line2)}.q-h small{margin-left:6px;font-size:11px;color:var(--t3)}
+.q-r{position:relative;border-bottom:1px solid var(--line2);cursor:pointer;outline:0}.q-r:last-of-type{border-bottom:0}
+.q-r>div{padding:22px 16px;border-right:1px solid var(--line2);min-width:0}.q-r>div:last-child,.q-h>div:last-child{border-right:0}
+.q-r .qn{padding:22px 12px;text-align:right;background:var(--surface);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--t3)}
+.q-r h3{margin:0;font-size:17px;line-height:1.3;font-weight:600}
+.q-r p{margin:0;font-size:15px;color:var(--t2)}
+.q-r:hover{background:var(--surface)}
+.q-r.on{background:var(--sel)}.q-r.on::before{content:"";position:absolute;inset:0;border:2px solid var(--accent);pointer-events:none}.q-r.on::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}
+.q-r:focus-visible::before{content:"";position:absolute;inset:0;border:2px solid var(--accent);pointer-events:none}
+.q-f{display:flex;align-items:center;gap:14px;height:34px;padding:0 16px;border-top:1px solid var(--line);background:var(--surface);font-size:12px;color:var(--t3)}
+.pv{display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+.pv-code{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:19px;white-space:pre;overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11.5px}.bar i{flex:none;height:8px;border-radius:2px;background:var(--c-view)}.bar.hot i{background:var(--amber)}.bar span{white-space:nowrap}.bar em{margin-left:auto;font-style:normal;color:var(--t3)}
+.idrow{display:flex;align-items:center;gap:10px}.idrow .emb{width:30px;height:30px;--card:var(--bg)}.idrow b{font-weight:500}
+.q-r.on .idrow .emb{--card:var(--bg)}
+.pal{border:1px solid var(--line);border-radius:6px;background:var(--bg);overflow:hidden}.pal>div{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px}.pal>div+div{border-top:1px solid var(--line2)}.pal .ic{width:14px;height:14px}.pal .hit{background:var(--sel)}.pal small{margin-left:auto;font-size:11px;color:var(--t3)}
+.hist{display:grid;grid-template-columns:auto 1fr auto;gap:5px 12px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11.5px}.hist span:nth-child(3n+1),.hist span:nth-child(3n){color:var(--t3)}.hist span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.native{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px;margin-top:28px;font-size:15px;color:var(--t2)}.native b{font-weight:600;color:var(--text)}
+.insx{display:flex;flex-wrap:wrap;gap:20px;margin-top:40px;align-items:stretch}
+.ins-pick{flex:1 1 280px;max-width:400px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.site .ip{position:relative;flex:1;display:flex;align-items:center;gap:14px;min-height:84px;padding:12px 16px;border:0;border-bottom:1px solid var(--line2);background:none;text-align:left}
+.site .ip:last-child{border-bottom:0}.site .ip:hover{background:var(--surface)}.site .ip.on{background:var(--sel)}
+.ip.on::before{content:"";position:absolute;inset:0;border:2px solid var(--accent);pointer-events:none}.ip.on:first-child::before{border-radius:7px 7px 0 0}.ip.on:last-child::before{border-radius:0 0 7px 7px}
+.ip.on::after{content:"";position:absolute;right:0;bottom:0;width:10px;height:10px;background:var(--accent)}.ip.on:last-child::after{border-radius:0 0 7px 0}
+.ip:focus-visible{outline:0}.ip:focus-visible::before{content:"";position:absolute;inset:0;border:2px solid var(--accent);pointer-events:none}
+.gl{flex:none;display:flex;align-items:center;justify-content:center;width:48px;height:48px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:15px;font-weight:500;color:var(--t2);white-space:nowrap}
+.gl.big{font-family:Inter,system-ui,sans-serif;font-size:21px;font-weight:400}
+.ip.on .gl{border-color:var(--accent);background:var(--bg);color:var(--accent)}
+.ipt{display:flex;flex-direction:column;gap:1px;min-width:0}.ipt b{font-size:17px;font-weight:600}.ipt small{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--t3)}
+.ip .chip{margin-left:auto}
+.term{flex:2 1 520px;min-width:0;display:flex;flex-direction:column;border:1px solid rgba(255,255,255,.14);border-radius:10px;box-shadow:var(--shadow)}
+.term-in{position:relative;flex:1;display:flex;flex-direction:column}
+.tps{flex:1;display:grid}.tp{grid-area:1/1;min-width:0;display:flex;flex-direction:column;visibility:hidden}.tp.on{visibility:visible}
+.tn code{display:block;margin-top:3px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:#fff;overflow-wrap:anywhere}
+.term-bar{display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.1);font-size:12.5px;color:rgba(255,255,255,.72)}.term-bar .ic{width:14px;height:14px;color:#4ADE9A}.term-bar b{font-weight:500;color:#fff}
+.tchip{display:inline-flex;align-items:center;gap:6px;height:22px;margin-left:auto;padding:0 9px;border-radius:11px;background:rgba(255,255,255,.1);color:rgba(255,255,255,.8);font-size:12px;font-weight:500}.tchip.mine{background:rgba(74,222,154,.14);color:#4ADE9A}
+.term-q{margin:0;padding:20px 20px 14px;font-size:13.5px;line-height:1.6;color:rgba(255,255,255,.86)}.term-q b{font-weight:500;color:#4ADE9A}.term-q i{font-style:normal;color:#8ABBFF}.term-q em{font-style:normal;color:#F2B759}
+.rt{margin:0 20px;border:1px solid rgba(255,255,255,.14);border-radius:6px;overflow:hidden;background:rgba(10,13,20,.55)}
+.rt-h,.rt-r{display:grid;grid-template-columns:40px minmax(150px,1.1fr) minmax(0,1.5fr) auto;align-items:center}
+.rt-h{border-bottom:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:rgba(255,255,255,.55)}
+.rt-h>span{padding:8px 14px}.rt-r>span{padding:11px 14px}
+.rt-r{border-bottom:1px solid rgba(255,255,255,.08)}.rt-r:last-child{border-bottom:0}
+.rt-r .n{padding-right:10px;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:rgba(255,255,255,.42)}
+.rt-r .f{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13.5px;color:#fff;white-space:nowrap}
+.rt-r .d{font-size:14px;color:rgba(255,255,255,.74)}
+.term-rows{margin:10px 20px 0;font-size:12.5px;color:rgba(255,255,255,.45)}
+.then{display:flex;flex-wrap:wrap;margin:auto 20px 20px;padding-top:22px}
+.tn{flex:1 1 150px;display:flex;align-items:flex-start;gap:10px;margin:0 -1px -1px 0;padding:12px 14px;border:1px solid rgba(255,255,255,.12);font-size:14px;line-height:1.45;color:rgba(255,255,255,.82)}
+.tn:first-child{border-radius:6px 0 0 6px}.tn:last-child{border-radius:0 6px 6px 0}
+.tn>b{flex:none;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;font-weight:500;line-height:20px;color:#8ABBFF}
+.tpre{position:relative;margin:0 20px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(10,13,20,.55)}
+.tpre pre{margin:0;padding:14px 16px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;line-height:23px;color:#E4E7EC;overflow-x:auto}.tpre pre b{font-weight:400;color:#4ADE9A;user-select:none}.tpre pre i{font-style:normal;color:rgba(255,255,255,.42)}
+.site .cp{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:0;border-radius:5px;background:none;font-size:12px;font-weight:500;color:var(--t2)}.cp .ic{width:13px;height:13px}
+.site .dk .cp{position:absolute;top:8px;right:8px;margin:0;color:rgba(255,255,255,.72);background:rgba(255,255,255,.06)}.site .dk .cp:hover{background:rgba(255,255,255,.14);color:#fff}.site .dk .cp.ok{color:#4ADE9A}
+.tnote{margin:12px 20px 0;font-size:14px;color:rgba(255,255,255,.7)}.tnote code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;color:#fff}
+.ins-foot{display:flex;flex-wrap:wrap;gap:8px 28px;margin:22px 0 0;font-size:14px;color:var(--t2)}.ins-foot .lk{display:inline-flex;align-items:center;gap:5px}
+.ctb{display:flex;flex-wrap:wrap;gap:40px;margin-top:40px;align-items:flex-start}
+.ways{flex:1 1 460px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.way{position:relative;display:flex;flex-direction:column;gap:8px;padding:20px 20px 22px;box-shadow:0 1px 0 var(--line2),1px 0 0 var(--line2)}
+.way:hover{background:var(--surface)}.way:hover::before{content:"";position:absolute;inset:0;border:2px solid var(--accent);pointer-events:none}
+.way .ad{position:absolute;top:12px;right:14px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:var(--t3)}
+.lbl{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:22px;margin-bottom:6px;padding:0 9px;border-radius:11px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11.5px;font-weight:500;white-space:nowrap}
+.l-bug{background:color-mix(in srgb,var(--red) 13%,transparent);color:var(--red)}.l-first{background:var(--gbg);color:var(--green)}.l-docs{background:color-mix(in srgb,var(--c-view) 14%,transparent);color:var(--c-view)}.l-idea{background:color-mix(in srgb,var(--c-seq) 15%,transparent);color:var(--c-seq)}
+.way h3{margin:0;font-size:17px;font-weight:600}.way p{margin:0;font-size:14.5px;color:var(--t2)}
+.flow{flex:1 1 400px;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.flow-h{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:600}
+.fl{display:grid;grid-template-columns:44px 1fr;border-bottom:1px solid var(--line2)}.fl:last-child{border-bottom:0}
+.fl>span{padding:14px 12px;text-align:right;background:var(--surface);border-right:1px solid var(--line2);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--t3)}
+.fl>div{padding:13px 16px}.fl b{display:block;font-weight:600}.fl small{display:block;margin-top:2px;font-size:14px;color:var(--t2)}
+.crates{margin-top:44px}
+.crates h3{margin:0 0 4px;font-size:18px;font-weight:600}.crates>p{margin:0 0 16px;color:var(--t2)}
+.cr{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.cr>div{display:flex;align-items:baseline;gap:14px;padding:11px 16px;box-shadow:0 1px 0 var(--line2),1px 0 0 var(--line2)}
+.cr code{flex:none;width:136px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;color:var(--c-table)}.cr span{font-size:14px;color:var(--t2)}
+.ct-cta{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:32px}.ct-cta small{font-size:14px;color:var(--t2)}
+.site .lk{padding:0;border:0;background:none;color:var(--accent);font-weight:500}.site .lk:hover{text-decoration:underline}
+.end .wrap{display:flex;flex-direction:column;align-items:flex-start;padding-top:84px;padding-bottom:84px}
+.end h2{margin:0;max-width:720px;font-size:44px;line-height:1.12;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
+.end p{margin:16px 0 0;max-width:520px;font-size:17px;color:rgba(255,255,255,.78)}
+.foot{padding:44px 0 36px;background:var(--surface);font-size:14px}
+.foot-g{display:flex;flex-wrap:wrap;gap:32px 72px}
+.foot-g>div{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.foot h4{margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--t3)}
+.site .fk{padding:0;border:0;background:none;color:var(--t2)}.site .fk:hover{color:var(--accent)}
+.foot-b{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:36px;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--t3)}
+
+
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.site a.btn:hover,.site a.nl:hover,.site a.gh:hover,.site a.fk:hover{text-decoration:none}
+.site a.nl{display:inline-flex;align-items:center}
+.site a.fk{display:block}
+.site a.fk:hover{color:var(--accent)}
+.only-dark,.only-light{display:contents}
+.site:not(.dark) .only-dark,.site.dark .only-light{display:none}
+.you:not([hidden]){display:contents}
+.tp{visibility:hidden}.tp.on{visibility:visible}
+.site .btn:focus-visible,.site a:focus-visible,.site button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.site .dk a:focus-visible,.site .dk button:focus-visible{outline-color:#8ABBFF}
+.q-r.on{background:var(--sel)}
+</style>
+</head>
+<body>
+<div class="site" id="site">
+<svg width="0" height="0" aria-hidden="true" style="position: absolute">
+<symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></symbol>
+<symbol id="i-chev-d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></symbol>
+<symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"></path></symbol>
+<symbol id="i-schema" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></symbol>
+<symbol id="i-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 10h18M9 4v16"></path></symbol>
+<symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"></rect><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></symbol>
+<symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M13 15h4"></path></symbol>
+<symbol id="i-plan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="12" r="2"></circle><path d="M6 7v10M6 12h10"></path></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></symbol>
+<symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5l13 7.5-13 7.5z"></path></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h8"></path></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 9.6a4.2 4.2 0 0 1-.4 8.4z"></path></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path></symbol>
+<symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"></path></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8M11 7H6a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5"></path></symbol>
+<symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="8" r="2.5"></circle><path d="M6 8.5v7M18 10.5c0 3-3 4-6 4.5-3 .5-6 0-6 0"></path></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"></path></symbol>
+</svg>
+<header class="dk">
+<svg class="dk-art" aria-hidden="true" viewBox="0 0 1440 700" preserveAspectRatio="xMaxYMid slice">
+<defs>
+<pattern id="hga" width="132" height="28" patternUnits="userSpaceOnUse"><path d="M0 27.5H132M131.5 0V28" fill="none" stroke="#FFFFFF" stroke-opacity="0.09"></path></pattern>
+<radialGradient id="hma" cx="0.82" cy="0.1" r="0.62"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></radialGradient>
+<mask id="hka"><rect width="1440" height="700" fill="url(#hma)"></rect></mask>
+</defs>
+<g mask="url(#hka)"><rect width="1440" height="700" fill="url(#hga)"></rect>
+<rect x="924" y="84" width="131.5" height="27.5" fill="#F2B759" fill-opacity="0.2"></rect>
+<rect x="1189" y="141" width="130" height="26" fill="none" stroke="#6AA7FF" stroke-width="2"></rect></g>
+
+</svg>
+<div class="wrap">
+<nav class="nav" aria-label="Main">
+<span class="brand"><svg width="30" height="30" viewBox="0 0 120 120" role="img" aria-label="Olifant" style="flex: none"><rect x="1.5" y="1.5" width="117" height="117" rx="26" fill="#14171D" stroke="rgba(255,255,255,0.16)" stroke-width="3"></rect><circle cx="86" cy="50" r="22" fill="#6AA7FF"></circle><path d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"></path><circle cx="58" cy="52" r="25" fill="#14171D" stroke="#FFFFFF" stroke-width="13"></circle><circle cx="58" cy="52" r="5.5" fill="#6AA7FF"></circle></svg>Olifant</span>
+<a href="#features" class="nl">Features</a>
+<a href="#install" class="nl">Install</a>
+<a href="https://github.com/acierto/olifant/tree/main/docs" target="_blank" rel="noopener" class="nl">Docs</a>
+<a href="#contribute" class="nl">Contribute</a>
+<span style="flex: 1"></span>
+<button class="gh" id="theme" type="button"><span class="only-light"><svg class="ic" aria-hidden="true"><use href="#i-moon"></use></svg></span><span class="only-dark"><svg class="ic" aria-hidden="true"><use href="#i-sun"></use></svg></span><span id="themeLabel">Dark</span></button>
+<a href="https://github.com/acierto/olifant" target="_blank" rel="noopener" class="gh">GitHub<svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-ext"></use></svg></a>
+<a href="#install" class="btn sm p" style="margin-left: 8px">Download</a>
+</nav>
+<div class="hero-row">
+<div class="hero-l">
+<p class="prompt mono"><b>olifant=#</b> select tagline from olifant;<span class="caret"></span></p>
+<h1>The Postgres client that <span class="hl">never forgets.</span></h1>
+<p class="rows mono">(1 row)</p>
+<p class="sub">A native desktop client for PostgreSQL. Browse schemas, run queries, read plans and edit data, with every change shown as SQL before it runs.</p>
+<div class="cta"><a href="#install" class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-down"></use></svg><span data-dl>Download Olifant</span></a><a href="https://github.com/acierto/olifant" target="_blank" rel="noopener" class="btn o">View the source<svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-ext"></use></svg></a></div>
+<p class="fine"><span><svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>Free and open source</span><span><svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>macOS, Linux and Windows</span><span><svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>Contributions welcome</span></p>
+</div>
+<div class="mock" role="img" aria-label="Olifant showing the customers table with one edited cell waiting for review">
+<div class="mk-bar"><svg class="emb cx-teal" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle></svg><b style="font-weight: 600">Local Postgres 18</b><span class="chip ok" style="height: 20px; font-size: 11px"><i class="cdot"></i>Online</span><span class="mk-search"><svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg><span>Search</span><kbd style="margin-left: auto">⌘K</kbd></span></div>
+<div class="mk-strip"></div>
+<div class="mk-body">
+<div class="mk-tree"><div class="tr " style="padding-left: 4px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-d"></use></svg><svg class="ic k-server" aria-hidden="true"><use href="#i-server"></use></svg><span>Local Postgres 18</span></div><div class="tr " style="padding-left: 16px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-d"></use></svg><svg class="ic k-db" aria-hidden="true"><use href="#i-db"></use></svg><span>olifant</span></div><div class="tr " style="padding-left: 28px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-d"></use></svg><svg class="ic k-schema" aria-hidden="true"><use href="#i-schema"></use></svg><span>sales</span></div><div class="tr " style="padding-left: 40px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-d"></use></svg><svg class="ic k-table" aria-hidden="true"><use href="#i-table"></use></svg><span>Tables</span><span class="n">4</span></div><div class="tr on" style="padding-left: 52px"><span style="width: 11px; flex: none"></span><svg class="ic k-table" aria-hidden="true"><use href="#i-table"></use></svg><span>customers</span></div><div class="tr " style="padding-left: 52px"><span style="width: 11px; flex: none"></span><svg class="ic k-table" aria-hidden="true"><use href="#i-table"></use></svg><span>orders</span></div><div class="tr " style="padding-left: 52px"><span style="width: 11px; flex: none"></span><svg class="ic k-table" aria-hidden="true"><use href="#i-table"></use></svg><span>order_items</span></div><div class="tr " style="padding-left: 52px"><span style="width: 11px; flex: none"></span><svg class="ic k-table" aria-hidden="true"><use href="#i-table"></use></svg><span>products</span></div><div class="tr " style="padding-left: 40px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-r"></use></svg><svg class="ic k-view" aria-hidden="true"><use href="#i-table"></use></svg><span>Views</span><span class="n">1</span></div><div class="tr " style="padding-left: 40px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-r"></use></svg><svg class="ic k-fn" aria-hidden="true"><use href="#i-term"></use></svg><span>Functions</span><span class="n">2</span></div><div class="tr " style="padding-left: 28px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-r"></use></svg><svg class="ic k-schema" aria-hidden="true"><use href="#i-schema"></use></svg><span>public</span></div><div class="tr " style="padding-left: 16px"><svg class="ic cv" aria-hidden="true"><use href="#i-chev-r"></use></svg><svg class="ic k-db" aria-hidden="true"><use href="#i-db"></use></svg><span>postgres</span></div></div>
+<div class="mk-main">
+<div class="mk-tabs"><span class="mk-tab"><svg class="ic" aria-hidden="true" style="color: var(--c-fn)"><use href="#i-term"></use></svg>Console 1</span><span class="mk-tab on"><svg class="ic" aria-hidden="true" style="color: var(--c-table)"><use href="#i-table"></use></svg>customers</span><span class="mk-tab"><svg class="ic" aria-hidden="true" style="color: var(--c-view)"><use href="#i-plan"></use></svg>Plan</span></div>
+<div class="mk-tool"><span class="mk-btn">Data</span><span style="color: var(--t2)">Structure</span><span style="color: var(--t2)">DDL</span><span style="flex: 1"></span><span class="pill">3 pending</span><span class="mk-btn p">Review and submit</span></div>
+<div class="mk-grid"><table class="g"><thead><tr><th class="rn"></th><th>id<small>int8</small></th><th>email<small>text</small></th><th>full_name<small>text</small></th><th>created_at<small>timestamptz</small></th></tr></thead><tbody>
+<tr><td class="rn">1</td><td class="num">1</td><td>ann@example.com</td><td class="ed sl">Ann Lee</td><td class="dt">2026-12-18 12:14</td></tr>
+<tr><td class="rn">2</td><td class="num">2</td><td>bob@example.com</td><td>Bob</td><td class="dt">2026-12-18 12:14</td></tr>
+<tr><td class="rn">3</td><td class="num">3</td><td>chen@example.com</td><td>Chen Wei</td><td class="dt">2026-12-18 13:02</td></tr>
+<tr class="del"><td class="rn">4</td><td>4</td><td>dana@example.com</td><td>Dana</td><td>2026-12-19 08:40</td></tr>
+<tr><td class="rn">5</td><td class="num">5</td><td>eli@example.com</td><td>Eli Park</td><td class="dt">2026-12-19 09:15</td></tr>
+<tr><td class="rn">6</td><td class="num">6</td><td>fay@example.com</td><td>Fay</td><td class="dt">2026-12-19 10:01</td></tr>
+<tr class="ins"><td class="rn">+</td><td style="color: var(--t3)">auto</td><td>gus@example.com</td><td>Gus Moreau</td><td style="color: var(--t3)">now()</td></tr>
+</tbody></table></div>
+<div class="mk-status"><span>7 rows</span><span>sales.customers</span><span style="margin-left: auto">Auto-commit</span></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</header>
+
+<section class="sec" id="features"><div class="wrap">
+<p class="slab">What makes it different</p>
+<h2>Made for the hours you spend inside a database</h2>
+<p class="lead">Olifant does what you expect from a serious database tool, and is careful in the places where a mistake costs you data.</p>
+<div class="q">
+<div class="q-sql mono"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg><span><span class="tk-k">select</span> feature, what_it_means, looks_like <span class="tk-k">from</span> olifant <span class="tk-k">where</span> different;</span></div>
+<div class="q-h mono"><div></div><div>feature<small>text</small></div><div>what_it_means<small>text</small></div><div>looks_like<small>preview</small></div></div>
+<div class="q-r" role="button" tabindex="0" aria-pressed="false" data-feat="1"><div class="qn">1</div><div><h3>You read the SQL first</h3></div><div><p>Edit cells like a spreadsheet. Nothing reaches the database until you have seen the exact statements and pressed Submit, and they all run in one transaction.</p></div><div><div class="pv"><pre class="pv-code"><span class="tk-k">update</span> sales.customers
+   <span class="tk-k">set</span> full_name = <span class="tk-s">'Ann Lee'</span>
+ <span class="tk-k">where</span> id = <span class="tk-m">1</span>;</pre></div></div></div><div class="q-r" role="button" tabindex="0" aria-pressed="false" data-feat="2"><div class="qn">2</div><div><h3>Plans in plain language</h3></div><div><p>Explain turns a query plan into a tree you can read: where the time went, which step is the slow one, and what would help.</p></div><div><div class="pv"><div class="bar hot"><i style="width: 46%"></i><span>Seq Scan on orders</span><em>slow step</em></div><div class="bar"><i style="width: 14%"></i><span>Hash Join</span></div><div class="bar"><i style="width: 6%"></i><span>Sort</span></div></div></div></div><div class="q-r" role="button" tabindex="0" aria-pressed="false" data-feat="3"><div class="qn">3</div><div><h3>Cloud SQL without a proxy</h3></div><div><p>Sign in with gcloud, pick a project and an instance, and connect with your IAM identity. No proxy to start and no certificate files to keep.</p></div><div><div class="pv"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px"><svg class="ic" aria-hidden="true" style="color: var(--c-db)"><use href="#i-cloud"></use></svg><span class="chip mono">acme-analytics</span><svg class="ic" aria-hidden="true" style="width: 12px; height: 12px; color: var(--t3)"><use href="#i-chev-r"></use></svg><span class="chip mono">warehouse-pg</span></div><div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip ok"><svg class="ic" aria-hidden="true" style="width: 12px; height: 12px"><use href="#i-check"></use></svg>Signed in with IAM</span><span class="chip">Encrypted</span></div></div></div></div><div class="q-r" role="button" tabindex="0" aria-pressed="false" data-feat="4"><div class="qn">4</div><div><h3>One elephant per database</h3></div><div><p>Every connection gets its own colour and emblem, carried through the whole window. Production is marked, and can be opened read-only.</p></div><div><div class="pv"><div class="idrow"><svg class="emb cx-teal" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle></svg><b>local</b><span class="chip">Local</span></div><div class="idrow"><svg class="emb cx-violet" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle></svg><b>staging</b></div><div class="idrow"><svg class="emb cx-red" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle></svg><b>analytics-prod</b><span class="chip prod">Production</span><span class="chip">Read-only</span></div></div></div></div><div class="q-r" role="button" tabindex="0" aria-pressed="false" data-feat="5"><div class="qn">5</div><div><h3>Everything from the keyboard</h3></div><div><p>One shortcut finds any table, column or command. Run, explain, open a new console and switch connections without reaching for the mouse.</p></div><div><div class="pv"><div class="pal"><div><svg class="ic" aria-hidden="true" style="color: var(--t3)"><use href="#i-search"></use></svg><span class="mono">cust</span><small><kbd>⌘K</kbd></small></div><div class="hit"><svg class="ic" aria-hidden="true" style="color: var(--c-table)"><use href="#i-table"></use></svg><span>customers</span><small>sales · table</small></div><div><svg class="ic" aria-hidden="true" style="color: var(--c-table)"><use href="#i-table"></use></svg><span>customer_id</span><small>sales.orders · column</small></div></div></div></div></div><div class="q-r" role="button" tabindex="0" aria-pressed="false" data-feat="6"><div class="qn">6</div><div><h3>It never forgets</h3></div><div><p>Each console keeps its own history, and the connections you used last are waiting on the start page, one keystroke away.</p></div><div><div class="pv"><div class="hist"><span>12:14</span><span>select * from sales.customers</span><span>6 rows</span><span>12:09</span><span>explain analyze select …</span><span>plan</span><span>11:52</span><span>update sales.orders set …</span><span>1 row</span></div></div></div></div>
+<div class="q-f mono"><span>6 rows</span><span>row <span id="featN">1</span> selected</span></div>
+</div>
+<p class="native"><span><b>Native on every desktop.</b> Written in Rust with GPUI, the GPU-accelerated toolkit behind the Zed editor.</span><span class="chip mono">Rust</span><span class="chip mono">GPUI</span><span class="chip mono">tokio-postgres</span></p>
+</div></section>
+
+<section class="sec alt" id="install"><div class="wrap">
+<p class="slab">Install</p>
+<h2>Get Olifant</h2>
+<p class="lead"><span id="insLead">Download a build for your system, or compile it yourself with one cargo command.</span></p>
+<div class="insx">
+<div class="ins-pick" role="tablist" aria-label="Choose your system">
+<button class="ip" role="tab" type="button" data-os="mac" aria-selected="false"><span class="gl big">⌘</span><span class="ipt"><b>macOS</b><small>.dmg</small></span><span class="you" data-you="mac" hidden><span class="chip ok"><i class="cdot"></i>Your system</span></span></button>
+<button class="ip" role="tab" type="button" data-os="lin" aria-selected="false"><span class="gl">~$</span><span class="ipt"><b>Linux</b><small>.AppImage · .deb</small></span><span class="you" data-you="lin" hidden><span class="chip ok"><i class="cdot"></i>Your system</span></span></button>
+<button class="ip" role="tab" type="button" data-os="win" aria-selected="false"><span class="gl">C:\</span><span class="ipt"><b>Windows</b><small>.msi</small></span><span class="you" data-you="win" hidden><span class="chip ok"><i class="cdot"></i>Your system</span></span></button>
+<button class="ip" role="tab" type="button" data-os="src" aria-selected="false"><span class="gl">&lt;/&gt;</span><span class="ipt"><b>From source</b><small>cargo run --release</small></span><span class="you" data-you="src" hidden><span class="chip ok"><i class="cdot"></i>Your system</span></span></button>
+</div>
+<div class="dk term"><svg class="dk-art" aria-hidden="true" viewBox="0 0 900 420" preserveAspectRatio="xMaxYMin slice"><defs><pattern id="hgc" width="132" height="28" patternUnits="userSpaceOnUse"><path d="M0 27.5H132M131.5 0V28" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"></path></pattern><radialGradient id="hmc" cx="0.9" cy="0.95" r="0.75"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></radialGradient><mask id="hkc"><rect width="900" height="420" fill="url(#hmc)"></rect></mask></defs><rect width="900" height="420" fill="url(#hgc)" mask="url(#hkc)"></rect></svg><div class="term-in">
+<div class="term-bar"><svg class="ic" aria-hidden="true"><use href="#i-term"></use></svg><b id="termTitle">builds</b><span class="tchip" id="termChip"><i class="cdot"></i><span id="termChipText">Latest release</span></span></div>
+<div class="tps"><div class="tp" data-os="mac"><p class="term-q mono"><b>olifant=#</b> <i>select</i> file, what_it_is <i>from</i> builds <i>where</i> os = <em>'macos'</em>;<span class="caret"></span></p><div class="rt"><div class="rt-h"><span></span><span>file</span><span>what_it_is</span><span></span></div><div class="rt-r"><span class="n">1</span><span class="f">Olifant.dmg</span><span class="d">Disk image for macOS</span><span><a class="btn sm p dl" href="https://github.com/acierto/olifant/releases/latest"><svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-down"></use></svg>Download</a></span></div></div><p class="term-rows mono">(1 row)</p><div class="then"><div class="tn"><b>1</b><span>Open the disk image</span></div><div class="tn"><b>2</b><span>Drag Olifant to Applications</span></div><div class="tn"><b>3</b><span>Open it and add a connection</span></div></div></div>
+<div class="tp" data-os="lin"><p class="term-q mono"><b>olifant=#</b> <i>select</i> file, what_it_is <i>from</i> builds <i>where</i> os = <em>'linux'</em>;<span class="caret"></span></p><div class="rt"><div class="rt-h"><span></span><span>file</span><span>what_it_is</span><span></span></div><div class="rt-r"><span class="n">1</span><span class="f">Olifant.AppImage</span><span class="d">Runs on most distributions</span><span><a class="btn sm p dl" href="https://github.com/acierto/olifant/releases/latest"><svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-down"></use></svg>Download</a></span></div><div class="rt-r"><span class="n">2</span><span class="f">olifant.deb</span><span class="d">Package for Debian and Ubuntu</span><span><a class="btn sm o dl" href="https://github.com/acierto/olifant/releases/latest"><svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-down"></use></svg>Download</a></span></div></div><p class="term-rows mono">(2 rows)</p><div class="then"><div class="tn"><b>1</b><span>Download the AppImage</span></div><div class="tn"><b>2</b><span>Make it runnable<code>chmod +x Olifant.AppImage</code></span></div><div class="tn"><b>3</b><span>Start it<code>./Olifant.AppImage</code></span></div></div></div>
+<div class="tp" data-os="win"><p class="term-q mono"><b>olifant=#</b> <i>select</i> file, what_it_is <i>from</i> builds <i>where</i> os = <em>'windows'</em>;<span class="caret"></span></p><div class="rt"><div class="rt-h"><span></span><span>file</span><span>what_it_is</span><span></span></div><div class="rt-r"><span class="n">1</span><span class="f">Olifant.msi</span><span class="d">Installer for Windows</span><span><a class="btn sm p dl" href="https://github.com/acierto/olifant/releases/latest"><svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-down"></use></svg>Download</a></span></div></div><p class="term-rows mono">(1 row)</p><div class="then"><div class="tn"><b>1</b><span>Run the installer</span></div><div class="tn"><b>2</b><span>Open Olifant from the Start menu</span></div><div class="tn"><b>3</b><span>Add a connection</span></div></div></div>
+<div class="tp" data-os="src"><p class="term-q mono" style="padding-bottom: 12px; color: rgba(255,255,255,.6)"><i># any system with a stable Rust toolchain</i></p><div class="tpre"><button class="cp" id="cp-src" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg><span id="cp-src-label">Copy</span></button><pre><b>$ </b>git clone https://github.com/acierto/olifant.git
+<b>$ </b>cd olifant
+<b>$ </b>cargo run --release</pre></div><p class="tnote">No Rust yet? <code>rustup</code> installs it in one step.</p><div class="then"><div class="tn"><b>1</b><span>Clone the repository</span></div><div class="tn"><b>2</b><span>Build and run with cargo</span></div><div class="tn"><b>3</b><span>Fix something and send it back</span></div></div></div>
+</div></div></div>
+</div>
+<p class="ins-foot"><span>Need an earlier version? <a href="https://github.com/acierto/olifant/releases" target="_blank" rel="noopener" class="lk">All releases<svg class="ic" aria-hidden="true" style="width: 13px; height: 13px"><use href="#i-ext"></use></svg></a></span><span>Something not working? <a href="https://github.com/acierto/olifant#build-and-run" target="_blank" rel="noopener" class="lk">Read the install guide</a></span></p>
+</div></section>
+
+<section class="sec" id="contribute"><div class="wrap">
+<p class="slab">Open source</p>
+<h2>Built in the open. Come and build it with us.</h2>
+<p class="lead">Olifant is developed in public, and outside contributions are how it gets better. Bug reports, documentation, design feedback and code are all welcome, whether or not you have written Rust before.</p>
+<div class="ctb">
+<div class="ways">
+<div class="way"><span class="ad">A1</span><span class="lbl l-bug"><i class="cdot"></i>bug</span><h3>Report a bug</h3><p>Tell us what you did, what you expected and what happened. A screenshot helps a lot.</p></div>
+<div class="way"><span class="ad">B1</span><span class="lbl l-first"><i class="cdot"></i>good first issue</span><h3>Take a first issue</h3><p>Small, well-described tasks with a maintainer ready to answer questions.</p></div>
+<div class="way"><span class="ad">A2</span><span class="lbl l-docs"><i class="cdot"></i>docs</span><h3>Improve the docs</h3><p>Every docs page has an edit link. Fixing one unclear sentence is a real contribution.</p></div>
+<div class="way"><span class="ad">B2</span><span class="lbl l-idea"><i class="cdot"></i>discussion</span><h3>Propose an idea</h3><p>Start a discussion before a large change, so nobody builds something that cannot be merged.</p></div>
+</div>
+<div class="flow">
+<div class="flow-h"><svg class="ic" aria-hidden="true" style="color: var(--c-view)"><use href="#i-plan"></use></svg>How a change lands</div>
+<div class="fl"><span>1</span><div><b>Talk first for anything large</b><small>Bug fixes can go straight to a pull request.</small></div></div>
+<div class="fl"><span>2</span><div><b>Fork, branch, and keep it small</b><small>One change per pull request is reviewed fastest.</small></div></div>
+<div class="fl"><span>3</span><div><b>Show that it works</b><small>Tests for logic. Light and dark screenshots for anything visible.</small></div></div>
+<div class="fl"><span>4</span><div><b>Review and merge</b><small>A maintainer reviews, CI passes, and it ships in the next release.</small></div></div>
+</div>
+</div>
+<div class="crates">
+<h3>Where things live</h3>
+<p>The workspace is split into small crates, so you can work on one part without learning all of it.</p>
+<div class="cr">
+<div><code>olifant-app</code><span>Windows, panels and every view, built with GPUI</span></div>
+<div><code>olifant-connect</code><span>Connection profiles, TLS and the Cloud SQL dialer</span></div>
+<div><code>olifant-engine</code><span>Running statements, streaming rows, transactions</span></div>
+<div><code>olifant-catalog</code><span>Reading schemas and generating DDL</span></div>
+<div><code>olifant-edit</code><span>Turning grid edits into reviewed SQL</span></div>
+<div><code>olifant-plan</code><span>Parsing and explaining query plans</span></div>
+<div><code>site/</code><span>This website</span></div>
+</div>
+</div>
+<div class="ct-cta"><a href="https://github.com/acierto/olifant/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener" class="btn p">Read the contributing guide</a><a href="https://github.com/acierto/olifant/labels/good%20first%20issue" target="_blank" rel="noopener" class="btn o">Browse good first issues<svg class="ic" aria-hidden="true" style="width: 14px; height: 14px"><use href="#i-ext"></use></svg></a><small>Everyone taking part follows the <a href="https://github.com/acierto/olifant/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener" class="lk">Code of Conduct</a>.</small></div>
+</div></section>
+
+<section class="dk end">
+<svg class="dk-art" aria-hidden="true" viewBox="0 0 1440 700" preserveAspectRatio="xMaxYMid slice">
+<defs>
+<pattern id="hgb" width="132" height="28" patternUnits="userSpaceOnUse"><path d="M0 27.5H132M131.5 0V28" fill="none" stroke="#FFFFFF" stroke-opacity="0.09"></path></pattern>
+<radialGradient id="hmb" cx="0.82" cy="0.1" r="0.62"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></radialGradient>
+<mask id="hkb"><rect width="1440" height="700" fill="url(#hmb)"></rect></mask>
+</defs>
+<g mask="url(#hkb)"><rect width="1440" height="700" fill="url(#hgb)"></rect>
+<rect x="924" y="84" width="131.5" height="27.5" fill="#F2B759" fill-opacity="0.2"></rect>
+<rect x="1189" y="141" width="130" height="26" fill="none" stroke="#6AA7FF" stroke-width="2"></rect></g>
+<g transform="translate(880 60) scale(5.6)">
+<circle cx="86" cy="50" r="22" fill="#6AA7FF" fill-opacity="0.16"></circle>
+<circle cx="58" cy="52" r="25" fill="#0F1219" fill-opacity="0.5"></circle>
+<g opacity="0.09"><path d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"></path><circle cx="58" cy="52" r="25" fill="none" stroke="#FFFFFF" stroke-width="13"></circle></g>
+<circle cx="58" cy="52" r="5.5" fill="#6AA7FF" fill-opacity="0.5"></circle>
+</g>
+
+</svg>
+<div class="wrap">
+<h2>Olifant is Dutch for elephant.</h2>
+<p>It remembers your connections, your queries and where you left off, so you can keep your mind on the data.</p>
+<div class="cta"><a href="#install" class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-down"></use></svg><span data-dl>Download Olifant</span></a><a href="#contribute" class="btn o">Contribute</a></div>
+</div>
+</section>
+
+<footer class="foot"><div class="wrap">
+<div class="foot-g">
+<div style="flex: 1 1 260px; gap: 10px"><span class="brand" style="margin: 0"><svg width="26" height="26" viewBox="0 0 120 120" role="img" aria-label="Olifant" style="flex: none"><rect x="1.5" y="1.5" width="117" height="117" rx="26" fill="#14171D" stroke="rgba(255,255,255,0.16)" stroke-width="3"></rect><circle cx="86" cy="50" r="22" fill="#6AA7FF"></circle><path d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"></path><circle cx="58" cy="52" r="25" fill="#14171D" stroke="#FFFFFF" stroke-width="13"></circle><circle cx="58" cy="52" r="5.5" fill="#6AA7FF"></circle></svg>Olifant</span><span style="max-width: 280px; color: var(--t2)">An open source Postgres client for macOS, Linux and Windows.</span></div>
+<div><h4>Product</h4><a href="#features" class="fk">Features</a><a href="#install" class="fk">Install</a><a href="https://github.com/acierto/olifant/releases" target="_blank" rel="noopener" class="fk">Releases</a></div>
+<div><h4>Docs</h4><a href="https://github.com/acierto/olifant#build-and-run" target="_blank" rel="noopener" class="fk">Getting started</a><a href="https://github.com/acierto/olifant/blob/main/docs/design/ui-implementation-spec.md" target="_blank" rel="noopener" class="fk">UI spec</a><a href="https://github.com/acierto/olifant/blob/main/docs/architecture.md" target="_blank" rel="noopener" class="fk">Architecture</a></div>
+<div><h4>Community</h4><a href="#contribute" class="fk">Contributing</a><a href="https://github.com/acierto/olifant/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener" class="fk">Code of Conduct</a><a href="https://github.com/acierto/olifant/issues" target="_blank" rel="noopener" class="fk">Issues</a><a href="https://github.com/acierto/olifant/discussions" target="_blank" rel="noopener" class="fk">Discussions</a></div>
+</div>
+<div class="foot-b"><span>Licence: to be chosen</span><span>PostgreSQL is a trademark of the PostgreSQL Community Association of Canada. Olifant is an independent project.</span></div>
+</div></footer>
+</div>
+
+<script>
+(function () {
+  var site = document.getElementById('site');
+  var REPO = 'https://github.com/acierto/olifant';
+  // Theme: follow the system, remember a choice.
+  var saved = null; try { saved = localStorage.getItem('olifant-theme'); } catch (e) {}
+  var dark = saved ? saved === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  function paintTheme() {
+    site.classList.toggle('dark', dark);
+    document.getElementById('themeLabel').textContent = dark ? 'Light' : 'Dark';
+  }
+  document.getElementById('theme').addEventListener('click', function () {
+    dark = !dark; try { localStorage.setItem('olifant-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    paintTheme();
+  });
+  paintTheme();
+
+  // Which system is this?
+  var mine = '';
+  try {
+    var d = navigator.userAgentData;
+    var u = String((d && d.platform) || '') + ' ' + String(navigator.userAgent || '');
+    if (/Android|iPhone|iPad|iPod/i.test(u)) mine = '';
+    else if (/Win/i.test(u)) mine = 'win';
+    else if (/Mac/i.test(u)) mine = 'mac';
+    else if (/Linux|X11|CrOS/i.test(u)) mine = 'lin';
+  } catch (e) {}
+  var names = { mac: 'macOS', lin: 'Linux', win: 'Windows' };
+  var os = mine || 'mac';
+  function paintOs() {
+    document.querySelectorAll('.ip').forEach(function (b) {
+      var on = b.getAttribute('data-os') === os; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tp').forEach(function (p) { p.classList.toggle('on', p.getAttribute('data-os') === os); });
+    document.getElementById('termTitle').textContent = os === 'src' ? 'terminal' : 'builds · ' + names[os];
+    document.getElementById('termChipText').textContent = os === 'src' ? 'Any system' : os === mine ? 'Matches your system' : 'Latest release';
+    document.getElementById('termChip').classList.toggle('mine', os === mine);
+  }
+  document.querySelectorAll('.ip').forEach(function (b) {
+    b.addEventListener('click', function () { os = b.getAttribute('data-os'); paintOs(); });
+  });
+  document.querySelectorAll('.you').forEach(function (e) { e.hidden = e.getAttribute('data-you') !== mine; });
+  document.querySelectorAll('[data-dl]').forEach(function (e) { e.textContent = mine ? 'Download for ' + names[mine] : 'Download Olifant'; });
+  document.getElementById('insLead').textContent = mine
+    ? 'It looks like you are on ' + names[mine] + ', so that build is picked for you. Other systems are one click away, or compile it yourself with one cargo command.'
+    : 'Download a build for your system, or compile it yourself with one cargo command.';
+  // The Download buttons jump to the install section and pick the visitor's system.
+  document.querySelectorAll('a[href="#install"]').forEach(function (a) {
+    a.addEventListener('click', function () { os = mine || 'mac'; paintOs(); });
+  });
+  paintOs();
+
+  // Features: pick a row with the mouse or the arrow keys.
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.q-r'));
+  function feat(i) {
+    rows.forEach(function (r, ix) { var on = ix + 1 === i; r.classList.toggle('on', on); r.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    document.getElementById('featN').textContent = i;
+  }
+  rows.forEach(function (r, ix) {
+    var i = ix + 1;
+    r.addEventListener('click', function () { feat(i); });
+    r.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); feat(i); }
+      else if (ev.key === 'ArrowDown' && i < rows.length) { ev.preventDefault(); feat(i + 1); rows[i].focus(); }
+      else if (ev.key === 'ArrowUp' && i > 1) { ev.preventDefault(); feat(i - 1); rows[i - 2].focus(); }
+    });
+  });
+  feat(1);
+
+  // Copy the source commands.
+  var cp = document.getElementById('cp-src');
+  cp.addEventListener('click', function () {
+    var text = 'git clone ' + REPO + '.git\ncd olifant\ncargo run --release';
+    try { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {}); } catch (e) {}
+    cp.classList.add('ok'); document.getElementById('cp-src-label').textContent = 'Copied';
+  });
+})();
+</script>
+</body>
+</html>
