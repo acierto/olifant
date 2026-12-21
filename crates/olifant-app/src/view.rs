@@ -108,6 +108,8 @@ pub struct AppView {
     screen: Screen,
     /// The other open connections; `screen` holds the active one.
     parked: Vec<Connected>,
+    /// Connections being opened in the background while another stays on screen.
+    pending_conns: Vec<(RequestId, Profile, Option<String>)>,
     /// Why the last attempt to connect each saved connection failed.
     conn_errors: std::collections::HashMap<String, String>,
     banner: Option<String>,
@@ -209,6 +211,7 @@ impl AppView {
             pal: if crate::settings::load_dark() { theme::dark() } else { theme::light() },
             screen: Screen::Home,
             parked: vec![],
+            pending_conns: vec![],
             conn_errors: Default::default(),
             banner: None,
             focus: cx.focus_handle(),
@@ -266,11 +269,24 @@ impl AppView {
                 if self.conn_test_event(request, Some(session), None, Some(server_version.to_string()), cx) {
                     return;
                 }
-                let Screen::Connecting { request: r, profile } = &self.screen else { return };
-                if *r != request {
-                    return;
-                }
-                let profile = profile.clone();
+                let (profile, password) = if let Some(pos) = self.pending_conns.iter().position(|(r, _, _)| *r == request) {
+                    // Opened in the background: the connection on screen moves aside and this one takes over.
+                    let (_, profile, password) = self.pending_conns.remove(pos);
+                    if let Screen::Connected(_) = &self.screen
+                        && let Screen::Connected(c) = std::mem::replace(&mut self.screen, Screen::Home)
+                    {
+                        self.parked.push(*c);
+                    }
+                    self.rename = None;
+                    self.overlay = None;
+                    (profile, password)
+                } else {
+                    let Screen::Connecting { request: r, profile } = &self.screen else { return };
+                    if *r != request {
+                        return;
+                    }
+                    (profile.clone(), self.connecting_password.take())
+                };
                 self.conn_errors.remove(&profile.id);
                 let dev_expand: Vec<String> = if cfg!(debug_assertions) {
                     std::env::var("OLIFANT_DEV_EXPAND").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default()
@@ -282,7 +298,7 @@ impl AppView {
                 self.want_focus = true;
                 self.screen = Screen::Connected(Box::new(Connected {
                     session,
-                    password: self.connecting_password.take(),
+                    password,
                     databases: vec![],
                     roles: vec![],
                     activity: None,
@@ -308,6 +324,15 @@ impl AppView {
             }
             Event::ConnectFailed { request, error } => {
                 if self.conn_test_event(request, None, Some(error.to_string()), None, cx) {
+                    return;
+                }
+                if let Some(pos) = self.pending_conns.iter().position(|(r, _, _)| *r == request) {
+                    let (_, profile, _) = self.pending_conns.remove(pos);
+                    if !matches!(error, ConnectError::Cancelled) {
+                        self.conn_errors.insert(profile.id.clone(), error.to_string());
+                        self.set_status(format!("Could not connect to {}", profile.name));
+                    }
+                    cx.notify();
                     return;
                 }
                 let Screen::Connecting { request: r, profile } = &self.screen else { return };
@@ -457,11 +482,8 @@ impl AppView {
             self.activate_session(s, cx);
             return;
         }
-        // Keep the open connection; the new one joins it in the Explorer.
-        if let Screen::Connected(_) = &self.screen
-            && let Screen::Connected(c) = std::mem::replace(&mut self.screen, Screen::Home)
-        {
-            self.parked.push(*c);
+        if self.pending_conns.iter().any(|(_, p, _)| p.id == profile.id) {
+            return;
         }
         let dev_password = if cfg!(debug_assertions) { std::env::var("OLIFANT_DEV_PASSWORD").ok() } else { None };
         let remembered = if profile.remember_password && typed_password.is_none() && dev_password.is_none() {
@@ -470,8 +492,18 @@ impl AppView {
             None
         };
         let password = typed_password.or(remembered).or(dev_password);
+        let on_screen = matches!(self.screen, Screen::Connected(_));
         if profile.needs_password() && password.is_none() {
+            // The password prompt is a full screen: the open connection moves aside until it ends.
+            if on_screen && let Screen::Connected(c) = std::mem::replace(&mut self.screen, Screen::Home) {
+                self.parked.push(*c);
+            }
             self.screen = Screen::Password { profile };
+        } else if on_screen {
+            // Stay on the open connection; the new one is opened in the background.
+            self.conn_errors.remove(&profile.id);
+            let request = self.handle.connect(profile.clone(), password.clone());
+            self.pending_conns.push((request, profile, password));
         } else {
             self.connecting_password = password.clone();
             let request = self.handle.connect(profile.clone(), password);

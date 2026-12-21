@@ -98,6 +98,7 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -108,6 +109,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -la artifacts
-          gh release create "${GITHUB_REF_NAME}" artifacts/* \
+          ./scripts/release-aliases.sh artifacts aliases
+          gh release create "${GITHUB_REF_NAME}" artifacts/* aliases/* \
             --title "Olifant ${GITHUB_REF_NAME}" \
-            --notes "Builds for macOS (Apple Silicon), Linux (x86_64 and arm64: .deb and .tar.gz) and Windows (x64 and arm64: .zip). None of them is code-signed or notarized: on macOS right-click the app and choose Open the first time; on Windows SmartScreen asks you to choose More info, then Run anyway. On Windows, native Cloud SQL mode reaches instances through the Cloud SQL Admin API dialer."
+            --notes "Builds for macOS (Apple Silicon), Linux (x86_64 and arm64: .deb and .tar.gz) and Windows (x64 and arm64: .zip). The macOS file is signed and notarized. The Linux and Windows files are not signed: on Windows SmartScreen asks you to choose More info, then Run anyway. On Windows, native Cloud SQL mode reaches instances through the Cloud SQL Admin API dialer."

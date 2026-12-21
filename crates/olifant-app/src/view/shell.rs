@@ -298,7 +298,7 @@ impl AppView {
     }
 
     /// A saved connection that is not open: click to connect. A failed attempt shows a "!" with the full message.
-    fn render_conn_row(&mut self, ix: usize, profile: &Profile, error: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_conn_row(&mut self, ix: usize, profile: &Profile, error: Option<String>, connecting: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = self.pal;
         let color = p.conn[(profile.color as usize).min(11)];
         let (p_click, p_chev) = (profile.clone(), profile.clone());
@@ -334,7 +334,8 @@ impl AppView {
             .child(div().min_w_0().overflow_hidden().whitespace_nowrap().font_weight(FontWeight::SEMIBOLD).text_color(p.t2).child(profile.name.clone()))
             .child(div().size(px(6.)).flex_none().rounded_full().bg(color))
             .child(div().flex_1())
-            .when_some(error, |d, m| {
+            .when(connecting, |d| d.child(div().text_color(p.t3).text_xs().child("connecting…")))
+            .when_some(error.filter(|_| !connecting), |d, m| {
                 d.child(
                     div()
                         .id(("conn-err", ix))
@@ -390,7 +391,7 @@ impl AppView {
                     .map(|(ix, pr)| {
                         let (owner, color, r) = match pr {
                             PanelRow::Node { owner, color, row } => (*owner, *color, row.clone()),
-                            PanelRow::Conn { profile, error } => return this.render_conn_row(ix, profile, error.clone(), cx),
+                            PanelRow::Conn { profile, error, connecting } => return this.render_conn_row(ix, profile, error.clone(), *connecting, cx),
                         };
                         let conn = p.conn[(color as usize).min(11)];
                         let key = r.key.clone();

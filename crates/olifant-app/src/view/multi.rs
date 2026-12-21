@@ -9,7 +9,7 @@ use olifant_engine::console::ConsoleEvent;
 /// One line of the Explorer: a row of a connected tree, or a saved connection not connected yet.
 pub(super) enum PanelRow {
     Node { owner: SessionId, color: u8, row: crate::tree::Row },
-    Conn { profile: Profile, error: Option<String> },
+    Conn { profile: Profile, error: Option<String>, connecting: bool },
 }
 
 impl AppView {
@@ -42,7 +42,7 @@ impl AppView {
             if let Some(c) = self.all_connected().find(|c| c.profile.id == id) {
                 out.extend(c.tree.rows().into_iter().map(|row| PanelRow::Node { owner: c.session, color: c.profile.color, row }));
             } else if let Some(p) = self.store.get(&id) {
-                out.push(PanelRow::Conn { profile: p.clone(), error: self.conn_errors.get(&id).cloned() });
+                out.push(PanelRow::Conn { profile: p.clone(), error: self.conn_errors.get(&id).cloned(), connecting: self.pending_conns.iter().any(|(_, q, _)| q.id == id) });
             }
         }
         out
