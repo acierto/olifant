@@ -20,7 +20,7 @@ fn install_menus(cx: &mut App) {
     cx.on_action(|_: &About, cx| {
         let opts = WindowOptions {
             titlebar: Some(TitlebarOptions { title: Some("About Olifant".into()), ..Default::default() }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(380.), px(330.)), cx))),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(460.), px(440.)), cx))),
             is_resizable: false,
             ..Default::default()
         };
