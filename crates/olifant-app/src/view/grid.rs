@@ -163,13 +163,16 @@ impl AppView {
         let scroll = g.scroll.clone();
         let headers: Vec<(String, String)> = g.columns.iter().map(|c| (c.name.clone(), c.type_name.clone())).collect();
         let n = self.grid_row_count(tab, gix);
-        let sortable = matches!(self.tab(tab).map(|t| &t.kind), Some(TabKind::Table(_)));
+        // A table tab sorts on the server; a console result sorts the rows loaded so far.
+        let sortable = true;
+        let server_sort = matches!(self.tab(tab).map(|t| &t.kind), Some(TabKind::Table(_)));
+        let client_sort = self.grid_ref(tab, gix).and_then(|g| g.sort);
         let sort_marks: Vec<Option<bool>> = match self.tab(tab).map(|t| &t.kind) {
             Some(TabKind::Table(t)) => headers
                 .iter()
                 .map(|(name, _)| t.order.iter().find(|(c, _)| c == name).map(|(_, o)| *o == olifant_edit::Order::Asc))
                 .collect(),
-            _ => vec![None; headers.len()],
+            _ => headers.iter().enumerate().map(|(i, _)| client_sort.filter(|(c, _)| *c == i).map(|(_, asc)| asc)).collect(),
         };
 
         let mut header = div().flex().h(px(ROW_H)).min_w(px(total_w)).w_full().flex_none().bg(p.panel).border_b_1().border_color(p.line);
@@ -192,7 +195,7 @@ impl AppView {
                     .gap_1()
                     .overflow_hidden()
                     .border_r_1()
-                    .border_color(p.line2)
+                    .border_color(p.line)
                     .when(type_tone(&ty) == 1, |d| d.justify_end())
                     .when(sortable, |d| d.cursor_pointer().hover(|d| d.bg(p.line2)))
                     .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(name))
@@ -211,7 +214,13 @@ impl AppView {
                     )
                     .when(!mark.is_empty(), |d| d.child(div().text_color(p.amber).font_weight(FontWeight::SEMIBOLD).child(mark)))
                     .when(sortable, |d| {
-                        d.on_click(cx.listener(move |this, _, window, cx| this.sort_by(tab, i, window, cx)))
+                        d.on_click(cx.listener(move |this, _, window, cx| {
+                            if server_sort {
+                                this.sort_by(tab, i, window, cx)
+                            } else {
+                                this.sort_loaded(tab, gix, i, cx)
+                            }
+                        }))
                     })
                     .child(self.col_handle(("hdr-grip", tab as usize * 4096 + i), Split::GridCol(tab, gix, i), w, false, cx)),
             );
@@ -308,6 +317,18 @@ impl AppView {
             .track_focus(&focus)
             .child(div().h_full().min_w(px(total_w)).w_full().flex().flex_col().child(header).child(list))
             .into_any_element()
+    }
+
+    /// Sort a console result by a column: ascending, then descending, then ascending again.
+    pub(super) fn sort_loaded(&mut self, tab: u64, gix: usize, col: usize, cx: &mut Context<Self>) {
+        if let Some(g) = self.grid_mut(tab, gix) {
+            g.sort = match g.sort {
+                Some((c, true)) if c == col => Some((col, false)),
+                _ => Some((col, true)),
+            };
+            g.apply_sort();
+        }
+        cx.notify();
     }
 
     pub(super) fn grid_click(&mut self, tab: u64, gix: usize, row: usize, col: usize, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {

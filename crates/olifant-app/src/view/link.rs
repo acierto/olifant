@@ -36,9 +36,38 @@ pub struct Grid {
     pub scroll: UniformListScrollHandle,
     pub selected: Option<(usize, usize)>,
     pub fetching: bool,
+    /// Column and direction (true: ascending) the loaded rows are sorted by, chosen on a header.
+    pub sort: Option<(usize, bool)>,
 }
 
 const CHAR_PX: f32 = 7.4;
+
+/// Numbers by value, booleans false before true, everything else as text without regard to case.
+/// A null is greater than anything, so it ends up last when ascending.
+pub fn cmp_values(a: Option<&Value>, b: Option<&Value>) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    fn num(v: &Value) -> Option<f64> {
+        match v {
+            Value::Int(i) => Some(*i as f64),
+            Value::Float(f) => Some(*f),
+            Value::Numeric(s) => s.parse().ok(),
+            Value::Bool(b) => Some(*b as u8 as f64),
+            _ => None,
+        }
+    }
+    let (Some(a), Some(b)) = (a, b) else { return Equal };
+    match (matches!(a, Value::Null), matches!(b, Value::Null)) {
+        (true, true) => return Equal,
+        (true, false) => return Greater,
+        (false, true) => return Less,
+        _ => {}
+    }
+    if let (Some(x), Some(y)) = (num(a), num(b)) {
+        return x.partial_cmp(&y).unwrap_or(Equal);
+    }
+    let text = |v: &Value| v.display().map(|t| t.to_lowercase()).unwrap_or_default();
+    text(a).cmp(&text(b))
+}
 
 impl Grid {
     pub fn new(result: ResultId, index: usize, columns: Arc<Vec<ColumnInfo>>) -> Self {
@@ -54,6 +83,7 @@ impl Grid {
             scroll: UniformListScrollHandle::new(),
             selected: None,
             fetching: false,
+            sort: None,
         }
     }
 
@@ -75,6 +105,18 @@ impl Grid {
         self.rows.extend(rows);
         self.complete |= complete;
         self.fetching = false;
+        self.apply_sort();
+    }
+
+    /// Order the rows loaded so far by the chosen column. Nulls go last. Rows that arrive later
+    /// are merged in by the next call.
+    pub fn apply_sort(&mut self) {
+        let Some((col, asc)) = self.sort else { return };
+        self.rows.sort_by(|a, b| {
+            let o = cmp_values(a.get(col), b.get(col));
+            if asc { o } else { o.reverse() }
+        });
+        self.selected = None;
     }
 
     pub fn total_width(&self) -> f32 {

@@ -1,7 +1,7 @@
 //! The Structure and DDL views of a table tab (spec: "Table tab, Structure / DDL").
 
 use super::ddl_tab::ddl_body;
-use super::overview::{TRow, col};
+use super::overview::{TRow, col, sn, st};
 use super::table_tab::TableView;
 use super::ui;
 use super::*;
@@ -50,12 +50,13 @@ impl AppView {
                     cells: vec![
                         div().font_weight(FontWeight::MEDIUM).child(c.name.clone()).into_any_element(),
                         div().font_family(theme::MONO).text_size(px(12.5)).text_color(ui::type_color(&p, &c.data_type)).child(c.data_type.clone()).into_any_element(),
-                        self.text_cell(default, true, None),
+                        self.text_cell(default.clone(), true, None),
                         match mark {
                             Some(m) => div().text_color(p.amber).font_weight(FontWeight::MEDIUM).child(m).into_any_element(),
                             None => div().into_any_element(),
                         },
                     ],
+                    sort: vec![st(&c.name), st(&c.data_type), st(&default), st(mark.unwrap_or_default())],
                 }
             })
             .collect();
@@ -75,7 +76,8 @@ impl AppView {
                 let (cols, kind) = index_parts(i);
                 TRow {
                     key: None,
-                    cells: vec![div().font_weight(FontWeight::MEDIUM).child(i.name.clone()).into_any_element(), self.text_cell(cols, true, None), self.text_cell(kind, false, None)],
+                    cells: vec![div().font_weight(FontWeight::MEDIUM).child(i.name.clone()).into_any_element(), self.text_cell(cols.clone(), true, None), self.text_cell(kind.clone(), false, None)],
+                    sort: vec![st(&i.name), st(&cols), st(&kind)],
                 }
             })
             .collect();
@@ -83,7 +85,10 @@ impl AppView {
         let checks: Vec<&Constraint> = d.constraints.iter().filter(|c| c.kind == 'c').collect();
         let check_rows: Vec<TRow> = checks
             .iter()
-            .map(|c| TRow { key: None, cells: vec![div().font_weight(FontWeight::MEDIUM).child(c.name.clone()).into_any_element(), self.text_cell(check_rule(c), true, None)] })
+            .map(|c| {
+                let rule = check_rule(c);
+                TRow { key: None, cells: vec![div().font_weight(FontWeight::MEDIUM).child(c.name.clone()).into_any_element(), self.text_cell(rule.clone(), true, None)], sort: vec![st(&c.name), st(&rule)] }
+            })
             .collect();
         let check_section = (!checks.is_empty()).then(|| self.section("Checks", checks.len(), vec![col("Name", 0., false), col("Rule", 0., false)], check_rows, "", cx));
         let right = div().flex().flex_col().gap(px(16.)).child(indexes).children(check_section);

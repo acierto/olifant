@@ -5,7 +5,7 @@
 mod console_tab;
 mod ddl_tab;
 mod grid;
-mod link;
+pub mod link;
 mod plan_tab;
 mod table_tab;
 mod tabs;
@@ -116,6 +116,8 @@ pub struct AppView {
     parked: Vec<Connected>,
     /// Column widths the user dragged on overview tables, by table id and column.
     ov_w: std::collections::HashMap<(u64, usize), f32>,
+    /// Sort the user chose on overview tables: table id, column and direction (true: ascending).
+    ov_sort: std::collections::HashMap<u64, (usize, bool)>,
     /// Connections being opened in the background while another stays on screen.
     pending_conns: Vec<(RequestId, Profile, Option<String>)>,
     /// Why the last attempt to connect each saved connection failed.
@@ -220,6 +222,7 @@ impl AppView {
             screen: Screen::Home,
             parked: vec![],
             ov_w: Default::default(),
+            ov_sort: Default::default(),
             pending_conns: vec![],
             conn_errors: Default::default(),
             banner: None,

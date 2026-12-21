@@ -21,6 +21,23 @@ pub(super) const fn col(label: &'static str, w: f32, right: bool) -> Col {
 pub(super) struct TRow {
     pub key: Option<String>,
     pub cells: Vec<AnyElement>,
+    /// What each cell sorts by. Empty: the table is not sortable.
+    pub sort: Vec<Sk>,
+}
+
+/// A value a column sorts by: text without regard to case, or a number.
+#[derive(Clone, PartialEq, PartialOrd)]
+pub(super) enum Sk {
+    Text(String),
+    Num(i64),
+}
+
+pub(super) fn st(s: impl AsRef<str>) -> Sk {
+    Sk::Text(s.as_ref().to_lowercase())
+}
+
+pub(super) fn sn(n: i64) -> Sk {
+    Sk::Num(n)
 }
 
 fn walk_objects<'a>(schema: &'a Node, out: &mut Vec<&'a Node>) {
@@ -125,9 +142,56 @@ impl AppView {
             h.finish()
         };
         let widths: Vec<f32> = cols.iter().enumerate().map(|(i, c)| if c.w > 0. { self.ov_w.get(&(tid, i)).copied().unwrap_or(c.w) } else { 0. }).collect();
-        let mut head = div().h(px(28.)).flex().items_center().px(px(12.)).bg(p.panel).border_b_1().border_color(p.line).font_weight(FontWeight::MEDIUM);
+        let sortable = rows.first().is_some_and(|r| !r.sort.is_empty());
+        let sorted_by = self.ov_sort.get(&tid).copied();
+        let mut rows = rows;
+        if let Some((c, asc)) = sorted_by.filter(|_| sortable) {
+            rows.sort_by(|a, b| {
+                let o = a.sort.get(c).and_then(|x| x.partial_cmp(b.sort.get(c)?)).unwrap_or(std::cmp::Ordering::Equal);
+                if asc { o } else { o.reverse() }
+            });
+        }
+        let mut head = div().h(px(30.)).flex().items_center().px(px(12.)).bg(p.panel).border_b_1().border_color(p.line).font_weight(FontWeight::MEDIUM);
         for (i, c) in cols.iter().enumerate() {
-            let cell = div().relative().px(px(12.)).whitespace_nowrap().when(c.right, |d| d.flex().justify_end()).child(c.label);
+            let mark = match sorted_by {
+                Some((sc, asc)) if sc == i && sortable => Some(if asc { "↑" } else { "↓" }),
+                _ => None,
+            };
+            let label = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .whitespace_nowrap()
+                .when(c.right, |d| d.justify_end())
+                .child(c.label)
+                .when_some(mark, |d, m| d.child(div().text_color(p.accent).child(m)));
+            let mut cell = div()
+                .id((SharedString::from(format!("ovh-{title}")), i))
+                .relative()
+                .h_full()
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .when(c.right, |d| d.justify_end())
+                .child(label)
+                .when(sortable, |d| {
+                    d.cursor_pointer().hover(|d| d.bg(p.raised)).on_click(cx.listener(move |this, _, _, cx| {
+                        let next = match this.ov_sort.get(&tid) {
+                            Some((sc, true)) if *sc == i => Some((i, false)),
+                            Some((sc, false)) if *sc == i => None,
+                            _ => Some((i, true)),
+                        };
+                        match next {
+                            Some(n) => this.ov_sort.insert(tid, n),
+                            None => this.ov_sort.remove(&tid),
+                        };
+                        cx.notify();
+                    }))
+                });
+            // A divider on the left edge of every column but the first, and its grip.
+            if i > 0 {
+                cell = cell.child(div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(1.)).bg(p.line));
+            }
             head = head.child(if c.w > 0. {
                 cell.w(px(widths[i] + 24.)).flex_none().child(self.col_handle((SharedString::from(format!("ovg-{title}")), i), Split::OvCol(tid, i), widths[i], true, cx))
             } else {
@@ -277,6 +341,7 @@ impl AppView {
                     self.text_cell(d.connections.to_string(), false, None),
                     self.size_cell(d.size_bytes, max),
                 ],
+                sort: vec![st(&d.name), st(&d.owner), st(&d.encoding), sn(d.connections), sn(d.size_bytes)],
             })
             .collect();
         let role_rows: Vec<TRow> = roles
@@ -299,6 +364,7 @@ impl AppView {
                         self.text_cell(attrs.join(", "), false, None),
                         self.text_cell(if r.member_of.is_empty() { "–".into() } else { r.member_of.join(", ") }, false, None),
                     ],
+                    sort: vec![st(&r.name), st(attrs.join(", ")), st(r.member_of.join(", "))],
                 }
             })
             .collect();
@@ -314,6 +380,7 @@ impl AppView {
                     self.text_cell(s.state.clone(), false, Some(if s.state == "active" { p.green } else { p.t3 })),
                     self.text_cell(s.query.replace('\n', " "), true, None),
                 ],
+                sort: vec![sn(s.pid as i64), st(&s.user), st(&s.database), st(&s.state), st(&s.query)],
             })
             .collect();
         let new_console = ui::button(&p, "ov-console", Some("term"), "New console", Variant::Outline, false)
@@ -411,6 +478,7 @@ impl AppView {
                     self.text_cell(r.clone(), false, None),
                     if *known && *size > 0 { self.size_cell(*size, max) } else { self.text_cell("", false, None) },
                 ],
+                sort: vec![st(&s.label), st(s.owner.clone().unwrap_or_default()), sn(t.parse().unwrap_or(-1)), sn(v.parse().unwrap_or(-1)), sn(r.parse().unwrap_or(-1)), sn(if *known { *size } else { -1 })],
             })
             .collect();
         let largest = extras.as_ref().map(|x| x.largest.clone()).unwrap_or_default();
@@ -424,6 +492,7 @@ impl AppView {
                     self.text_cell(t.rows.to_string(), false, None),
                     self.size_cell(t.size_bytes, lmax),
                 ],
+                sort: vec![st(format!("{}.{}", t.schema, t.name)), sn(t.rows), sn(t.size_bytes)],
             })
             .collect();
         let exts = extras.as_ref().map(|x| x.extensions.clone()).unwrap_or_default();
@@ -432,6 +501,7 @@ impl AppView {
             .map(|e| TRow {
                 key: Some(format!("{}/ext:{}", n.key, e.name)),
                 cells: vec![self.name_cell("ext", p.c_seq, &e.name, None), self.text_cell(e.version.clone(), true, None), self.text_cell(e.schema.clone(), false, None), self.text_cell(e.description.clone(), false, None)],
+                sort: vec![st(&e.name), st(&e.version), st(&e.schema), st(&e.description)],
             })
             .collect();
         let tiles = div()
@@ -572,8 +642,9 @@ impl AppView {
                             Some(s) => self.size_cell(s, max),
                             None => self.text_cell("", false, None),
                         },
-                        self.text_cell(detail, false, Some(p.t3)),
+                        self.text_cell(detail.clone(), false, Some(p.t3)),
                     ],
+                    sort: vec![st(o.name.as_deref().unwrap_or(&o.label)), st(kind_text(k)), sn(o.rows.unwrap_or(-1)), sn(o.size.unwrap_or(-1)), st(&detail)],
                 }
             })
             .collect();
