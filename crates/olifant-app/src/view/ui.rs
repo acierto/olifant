@@ -353,3 +353,44 @@ pub fn mascot(p: &Palette, tint: Rgba, dim: f32, online: bool) -> Div {
     };
     div().relative().flex_none().size(px(dim)).child(crate::assets::icon("mascot", dim).text_color(tint)).child(eye)
 }
+
+/// A hover card with the full text of an error, used where the row has room only for a "!" mark.
+pub struct ErrorTip {
+    pal: Palette,
+    title: SharedString,
+    text: SharedString,
+}
+
+impl ErrorTip {
+    pub fn view(p: Palette, title: &str, text: &str, cx: &mut App) -> AnyView {
+        let (title, text) = (SharedString::from(title.to_string()), SharedString::from(text.to_string()));
+        cx.new(|_| ErrorTip { pal: p, title, text }).into()
+    }
+}
+
+impl Render for ErrorTip {
+    fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.pal;
+        div()
+            .max_w(px(420.))
+            .p(px(10.))
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg)
+            .shadow(vec![BoxShadow { color: p.shadow.into(), offset: point(px(0.), px(6.)), blur_radius: px(18.), spread_radius: px(0.), inset: false }])
+            .text_size(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(crate::assets::icon("warn", 14.).text_color(p.red))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(self.title.clone())),
+            )
+            .child(div().text_color(p.t2).font_family(crate::theme::MONO).text_size(px(11.5)).child(self.text.clone()))
+    }
+}

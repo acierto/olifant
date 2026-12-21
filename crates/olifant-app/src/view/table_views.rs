@@ -91,7 +91,7 @@ impl AppView {
         div()
             .id(("structure", id as usize))
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scroll().restrict_scroll_to_axis()
             .p(px(20.))
             .flex()
             .flex_col()

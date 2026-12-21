@@ -294,12 +294,15 @@ impl AppView {
         .track_scroll(&scroll)
         .flex_1()
         .min_h_0();
+        let mut list = list;
+        list.style().restrict_scroll_to_axis = Some(true);
 
         let focus = self.grid_focus.clone();
         div()
             .id(("grid-box", tab as usize * 64 + gix))
             .size_full()
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .track_focus(&focus)
             .child(div().h_full().min_w(px(total_w)).w_full().flex().flex_col().child(header).child(list))
             .into_any_element()
@@ -453,7 +456,7 @@ impl AppView {
                         .id("value-text")
                         .flex_1()
                         .min_h_0()
-                        .overflow_y_scroll()
+                        .overflow_y_scroll().restrict_scroll_to_axis()
                         .px_3()
                         .pb_2()
                         .font_family(crate::theme::MONO)

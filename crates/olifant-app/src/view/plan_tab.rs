@@ -341,7 +341,7 @@ impl AppView {
             .id(("plan-table", id as usize))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scroll().restrict_scroll_to_axis()
             .flex()
             .flex_col()
             .child(
@@ -446,7 +446,7 @@ impl AppView {
             .w(px(plan_w))
             .h_full()
             .flex_none()
-            .overflow_y_scroll()
+            .overflow_y_scroll().restrict_scroll_to_axis()
             .p(px(12.))
             .flex()
             .flex_col()

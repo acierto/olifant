@@ -191,7 +191,7 @@ impl AppView {
             div()
                 .id("overview-scroll")
                 .size_full()
-                .overflow_y_scroll()
+                .overflow_y_scroll().restrict_scroll_to_axis()
                 .px(px(20.))
                 .py(px(18.))
                 .flex()

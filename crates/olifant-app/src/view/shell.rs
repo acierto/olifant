@@ -366,7 +366,10 @@ impl AppView {
                         };
                         let status = match &r.load {
                             Load::Loading => Some(("loading…".to_string(), p.t3)),
-                            Load::Failed(m) => Some((m.clone(), p.red)),
+                            _ => None,
+                        };
+                        let failed = match &r.load {
+                            Load::Failed(m) => Some(m.clone()),
                             _ => None,
                         };
                         let group_name: SharedString = format!("row{ix}").into();
@@ -453,6 +456,20 @@ impl AppView {
                                 )
                             })
                             .when_some(status, |d, (t, c)| d.child(div().text_color(c).text_xs().child(t)))
+                            .when_some(failed, |d, m| {
+                                let title = format!("Could not load {}", r.label);
+                                d.child(
+                                    div()
+                                        .id(("err", ix))
+                                        .flex_none()
+                                        .size(px(18.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(crate::assets::icon("warn", 15.).text_color(p.red))
+                                        .tooltip(move |_, cx| ui::ErrorTip::view(p, &title, &m, cx)),
+                                )
+                            })
                             .when(!is_note && !is_group || is_group, |d| {
                                 d.child(
                                     div()

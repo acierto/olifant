@@ -629,7 +629,7 @@ impl AppView {
     fn render_output(&self, id: u64) -> AnyElement {
         let p = self.pal;
         let Some(c) = self.console_ref(id) else { return div().into_any_element() };
-        let mut list = div().id(("out", id as usize)).size_full().overflow_y_scroll().p_2().flex().flex_col().gap_1();
+        let mut list = div().id(("out", id as usize)).size_full().overflow_y_scroll().restrict_scroll_to_axis().p_2().flex().flex_col().gap_1();
         if c.link.output.is_empty() {
             return list
                 .child(div().p_3().text_color(p.t3).child("Nothing run yet."))
@@ -659,7 +659,7 @@ impl AppView {
     fn render_history(&mut self, id: u64, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = self.pal;
         let Some(c) = self.console_ref(id) else { return div().id("hist-none") };
-        let mut list = div().id(("hist", id as usize)).size_full().overflow_y_scroll().flex().flex_col();
+        let mut list = div().id(("hist", id as usize)).size_full().overflow_y_scroll().restrict_scroll_to_axis().flex().flex_col();
         if c.history.is_empty() {
             list = list.child(div().p_3().text_color(p.t3).child("Nothing in the history yet."));
         }

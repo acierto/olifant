@@ -1146,7 +1146,7 @@ impl AppView {
                     .id("cd-scroll")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scroll().restrict_scroll_to_axis()
                     .px(px(22.))
                     .py(px(20.))
                     .flex()

@@ -254,7 +254,7 @@ impl AppView {
                     .child(div().flex_1().text_size(px(14.)).child(Input::new(&input).appearance(false).cleanable(false)))
                     .child(ui::icon_button(&p, "pal-close", "x", None).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
             )
-            .child(div().id("pal-list").max_h(px(420.)).overflow_y_scroll().child(list));
+            .child(div().id("pal-list").max_h(px(420.)).overflow_y_scroll().restrict_scroll_to_axis().child(list));
         ui::dialog(&p, 580., body)
             .id("palette-scrim")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))

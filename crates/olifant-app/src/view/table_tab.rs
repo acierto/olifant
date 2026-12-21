@@ -634,7 +634,7 @@ impl AppView {
         let _ = production;
         let review = if preview_open && pending > 0 {
             let title = format!("Review {pending} change{} to {}.{}", if pending == 1 { "" } else { "s" }, t_schema(self, id), t_name(self, id));
-            let mut stmts = div().flex().flex_col().gap(px(8.)).p(px(10.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).max_h(px(220.)).id(("review-box", id as usize)).overflow_y_scroll();
+            let mut stmts = div().flex().flex_col().gap(px(8.)).p(px(10.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.bg).max_h(px(220.)).id(("review-box", id as usize)).overflow_y_scroll().restrict_scroll_to_axis();
             for l in &preview_lines {
                 stmts = stmts.child(div().flex().flex_col().children(ui::sql_lines(&p, &format_change(l))));
             }
