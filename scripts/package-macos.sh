@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds a release binary and packages it as dist/Olifant-<version>-macos-<arch>.dmg.
-# The app is ad-hoc signed, not notarized: macOS shows a warning on first open.
+# With a Developer ID Application certificate in the keychain and a notarytool profile
+# (`xcrun notarytool store-credentials olifant ...`) the app and dmg are signed, notarized and
+# stapled. Without them (CI) the app is ad-hoc signed and macOS shows a warning on first open.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,7 +36,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-codesign --force --deep --sign - "$APP"
+IDENTITY=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+PROFILE=${NOTARY_PROFILE:-olifant}
+NOTARIZE=0
+if [ -n "$IDENTITY" ] && xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then NOTARIZE=1; fi
+if [ "$NOTARIZE" = 1 ]; then
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 
 DMG="dist/Olifant-$VERSION-macos-$ARCH.dmg"
@@ -44,5 +54,11 @@ VENV=target/dmgvenv
 BG=$(mktemp -d)/background.png
 rsvg-convert -w 660 -h 400 assets/dmg-background.svg -o "$BG"
 "$VENV/bin/dmgbuild" -s scripts/dmg-settings.py -D app="$APP" -D background="$BG" "Olifant $VERSION" "$DMG" >/dev/null
+if [ "$NOTARIZE" = 1 ]; then
+  codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+  xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+  xcrun stapler staple "$DMG"
+  xcrun stapler validate "$DMG"
+fi
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
 echo "$DMG"
