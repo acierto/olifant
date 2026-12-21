@@ -25,6 +25,11 @@ pub(crate) enum Act {
     Drop(String),
     Query(String),
     ShowDdl(String),
+    CloseTab(u64),
+    CloseOthers(u64),
+    CloseRight(u64),
+    CloseLeft(u64),
+    CloseAll,
 }
 
 #[derive(Clone)]
@@ -241,6 +246,46 @@ impl AppView {
         Some(MenuState { pos, key: key.into(), name: n.label.clone(), kind: kind_word(kind).into(), items, hl: first })
     }
 
+    /// The tab menu: close this one, the others, those to the right or left, or all of them.
+    pub(crate) fn open_tab_menu(&mut self, id: u64, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        let tabs = self.tabs();
+        let Some(ix) = tabs.iter().position(|t| t.id == id) else { return };
+        let title = tabs[ix].title();
+        let (n, right, left) = (tabs.len(), tabs.len() - ix - 1, ix);
+        let off = |it: Item, bad: bool| Item { disabled: bad.then_some("none"), ..it };
+        let mut close = item("Close", Act::CloseTab(id));
+        close.shortcut = Some("⌘W");
+        close.icon = Some("x");
+        let mut all = item("Close all", Act::CloseAll);
+        all.group_start = true;
+        let mut others = item("Close others", Act::CloseOthers(id));
+        others.group_start = true;
+        let items = vec![
+            close,
+            off(others, n < 2),
+            off(item("Close tabs to the right", Act::CloseRight(id)), right == 0),
+            off(item("Close tabs to the left", Act::CloseLeft(id)), left == 0),
+            all,
+        ];
+        let first = items.iter().position(|i| i.disabled.is_none());
+        self.overlay = Some(Overlay::Menu(MenuState { pos, key: String::new(), name: title, kind: "tab".into(), items, hl: first }));
+        cx.notify();
+    }
+
+    /// Close every tab `keep` rejects. Tabs with unsaved work stay, and the status line says so.
+    pub(crate) fn close_tabs_where(&mut self, keep: impl Fn(usize, u64) -> bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<(u64, bool)> = self.tabs().iter().enumerate().filter(|(ix, t)| !keep(*ix, t.id)).map(|(_, t)| (t.id, t.has_unsaved())).collect();
+        let kept = ids.iter().filter(|(_, u)| *u).count();
+        for (id, unsaved) in ids {
+            if !unsaved {
+                self.close_tab(id, window, cx);
+            }
+        }
+        if kept > 0 {
+            self.set_status(format!("{kept} tab{} kept: unsaved changes", if kept == 1 { "" } else { "s" }));
+        }
+    }
+
     pub(crate) fn open_menu(&mut self, key: &str, pos: Point<Pixels>, cx: &mut Context<Self>) {
         if let Some(m) = self.build_menu(key, pos) {
             self.overlay = Some(Overlay::Menu(m));
@@ -303,6 +348,17 @@ impl AppView {
                 let reqs = self.connected_mut().map(|c| c.tree.reconnect_database(&db)).unwrap_or_default();
                 self.dispatch(reqs);
                 self.set_status(format!("Reconnected to {db}"));
+            }
+            Act::CloseTab(id) => self.close_tab(id, window, cx),
+            Act::CloseOthers(id) => self.close_tabs_where(|_, t| t == id, window, cx),
+            Act::CloseAll => self.close_tabs_where(|_, _| false, window, cx),
+            Act::CloseRight(id) => {
+                let at = self.tabs().iter().position(|t| t.id == id).unwrap_or(usize::MAX);
+                self.close_tabs_where(move |ix, _| ix <= at, window, cx)
+            }
+            Act::CloseLeft(id) => {
+                let at = self.tabs().iter().position(|t| t.id == id).unwrap_or(0);
+                self.close_tabs_where(move |ix, _| ix >= at, window, cx)
             }
             Act::Copy(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));

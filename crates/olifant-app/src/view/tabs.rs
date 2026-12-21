@@ -110,6 +110,13 @@ impl AppView {
         self.tabs().iter().find(|t| t.id == id)
     }
 
+    pub(super) fn active_tab_id(&self) -> Option<u64> {
+        match &self.screen {
+            Screen::Connected(c) => c.active_tab,
+            _ => None,
+        }
+    }
+
     pub(super) fn session_id(&self) -> Option<SessionId> {
         match &self.screen {
             Screen::Connected(c) => Some(c.session),
@@ -326,7 +333,15 @@ impl AppView {
                                 this.close_tab(id, window, cx);
                             })),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(Some(id), window, cx))),
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_tab_menu(id, ev.position, cx)))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        // A middle click closes the tab, as in browsers and IDEs.
+                        if ev.is_middle_click() {
+                            this.close_tab(id, window, cx);
+                        } else {
+                            this.activate_tab(Some(id), window, cx);
+                        }
+                    })),
             );
         }
         div()
@@ -338,7 +353,13 @@ impl AppView {
             .border_color(p.line)
             .bg(p.panel)
             .child(strip)
-            .child(ui::icon_button(&p, "tab-new", "plus", None).mx(px(4.)).on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))))
+            .child(ui::icon_button(&p, "tab-new", "plus", None).ml(px(4.)).on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))))
+            .child(ui::icon_button(&p, "tab-more", "chev-d", None).mr(px(4.)).on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                if let Some(id) = this.active_tab_id() {
+                    let pos = ev.position();
+                    this.open_tab_menu(id, point(pos.x - px(200.), pos.y + px(14.)), cx);
+                }
+            })))
     }
 
     /// The body of the active tab.
