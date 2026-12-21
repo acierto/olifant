@@ -96,7 +96,33 @@ pub async fn db_extras(c: &Client) -> Result<DbExtras, CatalogError> {
         .collect();
     let totals = c.query_one(&format!("select count(*), coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint {tables}"), &[]).await?;
     let connections: i64 = c.query_one("select count(*) from pg_stat_activity where datname = current_database()", &[]).await?.get(0);
-    Ok(DbExtras { extensions, largest, table_count: totals.get(0), total_rows: totals.get(1), connections })
+    let mut schemas: Vec<SchemaStat> = c
+        .query(
+            "select n.nspname,
+                    count(*) filter (where c.relkind in ('r', 'p') and not c.relispartition),
+                    count(*) filter (where c.relkind in ('v', 'm')),
+                    coalesce(sum(pg_total_relation_size(c.oid)) filter (where c.relkind in ('r', 'm')), 0)::bigint
+             from pg_class c join pg_namespace n on n.oid = c.relnamespace
+             where c.relkind in ('r', 'p', 'v', 'm') group by 1",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| SchemaStat { name: r.get(0), tables: r.get(1), views: r.get(2), routines: 0, size_bytes: r.get(3) })
+        .collect();
+    for r in c
+        .query("select n.nspname, count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.prokind in ('f', 'p') group by 1", &[])
+        .await?
+        .iter()
+    {
+        let name: String = r.get(0);
+        let count: i64 = r.get(1);
+        match schemas.iter_mut().find(|s| s.name == name) {
+            Some(s) => s.routines = count,
+            None => schemas.push(SchemaStat { name, tables: 0, views: 0, routines: count, size_bytes: 0 }),
+        }
+    }
+    Ok(DbExtras { extensions, largest, table_count: totals.get(0), total_rows: totals.get(1), connections, schemas })
 }
 
 pub async fn schemas(c: &Client) -> Result<Vec<SchemaInfo>, CatalogError> {

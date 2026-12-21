@@ -149,6 +149,17 @@ pub struct Row {
     pub pk: bool,
 }
 
+/// "12 kB", "3.4 MB": the size shown next to a table in the Explorer.
+pub fn short_size(b: i64) -> String {
+    let b = b.max(0) as f64;
+    match b {
+        b if b < 1024.0 => format!("{b:.0} B"),
+        b if b < 1024.0 * 1024.0 => format!("{:.0} kB", b / 1024.0),
+        b if b < 1024.0 * 1024.0 * 1024.0 => format!("{:.1} MB", b / 1024.0 / 1024.0),
+        b => format!("{:.1} GB", b / 1024.0 / 1024.0 / 1024.0),
+    }
+}
+
 pub struct Tree {
     root: Node,
     pub selected: Option<String>,
@@ -742,6 +753,8 @@ impl Tree {
         n.rows = o.rows_estimate;
         if matches!(o.kind, ObjectKind::PartitionedTable) {
             n.detail = Some("partitioned".into());
+        } else if let Some(b) = o.size_bytes.filter(|b| *b > 0) {
+            n.detail = Some(short_size(b));
         }
         let parts: Vec<&Object> = all.iter().filter(|p| p.partition_of.as_ref().is_some_and(|(oid, _)| *oid == o.oid)).collect();
         if !parts.is_empty() {

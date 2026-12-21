@@ -88,6 +88,10 @@ pub(crate) enum Split {
     Editor,
     /// Height of the plan detail panel (grows when dragged up).
     PlanDetail,
+    /// A column of a result grid: tab, grid, column. Dragging the right edge widens it.
+    GridCol(u64, usize, usize),
+    /// A column of an overview table: the table's id and the column. Dragging the left edge widens it.
+    OvCol(u64, usize),
 }
 
 pub(crate) struct Drag {
@@ -108,6 +112,8 @@ pub struct AppView {
     screen: Screen,
     /// The other open connections; `screen` holds the active one.
     parked: Vec<Connected>,
+    /// Column widths the user dragged on overview tables, by table id and column.
+    ov_w: std::collections::HashMap<(u64, usize), f32>,
     /// Connections being opened in the background while another stays on screen.
     pending_conns: Vec<(RequestId, Profile, Option<String>)>,
     /// Why the last attempt to connect each saved connection failed.
@@ -211,6 +217,7 @@ impl AppView {
             pal: if crate::settings::load_dark() { theme::dark() } else { theme::light() },
             screen: Screen::Home,
             parked: vec![],
+            ov_w: Default::default(),
             pending_conns: vec![],
             conn_errors: Default::default(),
             banner: None,
@@ -601,8 +608,23 @@ impl AppView {
                     Split::Tree => (f32::from(ev.position.x), this.tree_w),
                     Split::Editor => (f32::from(ev.position.y), this.editor_h),
                     Split::PlanDetail => (f32::from(ev.position.x), this.plan_w),
+                    _ => return,
                 };
                 this.drag = Some(Drag { kind, from, start });
+                cx.stop_propagation();
+            }),
+        )
+    }
+
+    /// A grab strip on the edge of a column header. `start` is the column's width now.
+    pub(crate) fn col_handle(&self, id: impl Into<ElementId>, kind: Split, start: f32, left: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = self.pal;
+        let d = div().id(id).absolute().top_0().bottom_0().w(px(7.)).cursor_col_resize().hover(|d| d.bg(p.accent));
+        let d = if left { d.left(px(-3.)) } else { d.right(px(-3.)) };
+        d.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                this.drag = Some(Drag { kind, from: f32::from(ev.position.x), start });
                 cx.stop_propagation();
             }),
         )
@@ -618,6 +640,16 @@ impl AppView {
             Split::Tree => self.tree_w = (d.start + f32::from(ev.position.x) - d.from).clamp(160.0, 900.0),
             Split::Editor => self.editor_h = (d.start + f32::from(ev.position.y) - d.from).clamp(60.0, 800.0),
             Split::PlanDetail => self.plan_w = (d.start - (f32::from(ev.position.x) - d.from)).clamp(180.0, 700.0),
+            Split::GridCol(tab, gix, col) => {
+                let w = (d.start + f32::from(ev.position.x) - d.from).clamp(48.0, 1200.0);
+                if let Some(x) = self.grid_mut(tab, gix).and_then(|g| g.widths.get_mut(col)) {
+                    *x = w;
+                }
+            }
+            Split::OvCol(id, col) => {
+                let w = (d.start - (f32::from(ev.position.x) - d.from)).clamp(40.0, 700.0);
+                self.ov_w.insert((id, col), w);
+            }
         }
         cx.notify();
     }

@@ -47,6 +47,9 @@ async fn server_level_lists() {
         assert!(s.roles.iter().all(|r| !r.name.starts_with("pg_")), "built-in roles hidden");
         let x = c.db_extras(false).await.unwrap();
         assert!(x.extensions.iter().any(|e| e.name == "postgres_fdw"), "{v}");
+        // Every schema's counts and size come with the database, without opening each schema.
+        let sales = x.schemas.iter().find(|s| s.name == "sales").unwrap_or_else(|| panic!("{v}: no stats for sales in {:?}", x.schemas));
+        assert!(sales.tables > 0 && sales.size_bytes > 0, "{v}: {sales:?}");
     }
 }
 

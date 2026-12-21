@@ -53,7 +53,7 @@ impl AppView {
         }
     }
 
-    fn grid_mut(&mut self, tab: u64, gix: usize) -> Option<&mut Grid> {
+    pub(super) fn grid_mut(&mut self, tab: u64, gix: usize) -> Option<&mut Grid> {
         match &mut self.tab_mut(tab)?.kind {
             TabKind::Console(c) => c.link.grids.get_mut(gix),
             TabKind::Table(t) => t.link.grids.get_mut(gix),
@@ -183,6 +183,7 @@ impl AppView {
             header = header.child(
                 div()
                     .id(("hdr", tab as usize * 4096 + i))
+                    .relative()
                     .w(px(w))
                     .flex_none()
                     .px_2()
@@ -211,7 +212,8 @@ impl AppView {
                     .when(!mark.is_empty(), |d| d.child(div().text_color(p.amber).font_weight(FontWeight::SEMIBOLD).child(mark)))
                     .when(sortable, |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| this.sort_by(tab, i, window, cx)))
-                    }),
+                    })
+                    .child(self.col_handle(("hdr-grip", tab as usize * 4096 + i), Split::GridCol(tab, gix, i), w, false, cx)),
             );
         }
 

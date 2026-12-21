@@ -116,10 +116,22 @@ impl AppView {
     /// A section: title with count over a table in a card.
     pub(super) fn section(&self, title: &str, count: usize, cols: Vec<Col>, rows: Vec<TRow>, empty: &str, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
+        // Columns the user dragged keep their width; the first (flexible) column takes what is left.
+        let tid = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            title.hash(&mut h);
+            h.finish()
+        };
+        let widths: Vec<f32> = cols.iter().enumerate().map(|(i, c)| if c.w > 0. { self.ov_w.get(&(tid, i)).copied().unwrap_or(c.w) } else { 0. }).collect();
         let mut head = div().h(px(28.)).flex().items_center().px(px(12.)).bg(p.panel).border_b_1().border_color(p.line).font_weight(FontWeight::MEDIUM);
-        for c in &cols {
-            let cell = div().px(px(12.)).whitespace_nowrap().when(c.right, |d| d.flex().justify_end()).child(c.label);
-            head = head.child(if c.w > 0. { cell.w(px(c.w + 24.)).flex_none() } else { cell.flex_1().min_w_0() });
+        for (i, c) in cols.iter().enumerate() {
+            let cell = div().relative().px(px(12.)).whitespace_nowrap().when(c.right, |d| d.flex().justify_end()).child(c.label);
+            head = head.child(if c.w > 0. {
+                cell.w(px(widths[i] + 24.)).flex_none().child(self.col_handle((SharedString::from(format!("ovg-{title}")), i), Split::OvCol(tid, i), widths[i], true, cx))
+            } else {
+                cell.flex_1().min_w_0()
+            });
         }
         let mut body = div().flex().flex_col();
         if rows.is_empty() {
@@ -135,9 +147,9 @@ impl AppView {
                 .border_b_1()
                 .border_color(p.line2)
                 .hover(|d| d.bg(p.panel));
-            for (c, cell) in cols.iter().zip(r.cells) {
+            for (i, (c, cell)) in cols.iter().zip(r.cells).enumerate() {
                 let w = div().px(px(12.)).overflow_hidden().when(c.right, |d| d.flex().justify_end()).child(cell);
-                row = row.child(if c.w > 0. { w.w(px(c.w + 24.)).flex_none() } else { w.flex_1().min_w_0() });
+                row = row.child(if c.w > 0. { w.w(px(widths[i] + 24.)).flex_none() } else { w.flex_1().min_w_0() });
             }
             if let Some(k) = r.key {
                 let (k1, k2) = (k.clone(), k);
@@ -313,7 +325,7 @@ impl AppView {
             .gap(px(18.))
             .child(self.page_header("server", self.conn_color(), &n.label, "server", true, format!("PostgreSQL {version} · {addr} · signed in as {signed}"), vec![new_console]))
             .child(tiles)
-            .child(self.section("Databases", dbs.len(), vec![col("Name", 0., false), col("Owner", 130., false), col("Encoding", 80., false), col("Connections", 90., true), col("Size", 170., true)], db_rows, "No databases.", cx))
+            .child(self.section("Databases", dbs.len(), vec![col("Name", 0., false), col("Owner", 190., false), col("Encoding", 80., false), col("Connections", 90., true), col("Size", 170., true)], db_rows, "No databases.", cx))
             .child(self.section("Roles", roles.len(), vec![col("Name", 0., false), col("Attributes", 220., false), col("Member of", 200., false)], role_rows, "No roles.", cx))
             .child(self.section("Sessions", sessions.len(), vec![col("PID", 60., false), col("User", 110., false), col("Database", 110., false), col("State", 130., false), col("Last query", 0., false)], session_rows, "No sessions.", cx))
     }
@@ -369,15 +381,20 @@ impl AppView {
             if s.load != Load::Loaded {
                 loaded_all = false;
             }
-            let size: i64 = objs.iter().filter_map(|o| o.size).sum();
+            let stat = extras.as_ref().and_then(|x| x.schemas.iter().find(|t| t.name == s.label));
+            let size: i64 = if s.load == Load::Loaded { objs.iter().filter_map(|o| o.size).sum() } else { stat.map(|t| t.size_bytes).unwrap_or(0) };
             max = max.max(size);
-            if s.load == Load::Loaded && objs.is_empty() {
+            if (s.load == Load::Loaded && objs.is_empty()) || (s.load != Load::Loaded && extras.is_some() && stat.is_none_or(|t| t.tables + t.views + t.routines == 0)) {
                 empty += 1;
             }
             let kinds = |f: fn(ObjectKind) -> bool| objs.iter().filter(|o| matches!(o.kind, NodeKind::Object(k) if f(k))).count();
-            let (t, v, r) = (kinds(is_table), kinds(is_view), kinds(is_routine));
+            let (t, v, r) = if s.load == Load::Loaded {
+                (kinds(is_table), kinds(is_view), kinds(is_routine))
+            } else {
+                stat.map(|t| (t.tables as usize, t.views as usize, t.routines as usize)).unwrap_or((0, 0, 0))
+            };
             tables_total += t;
-            let known = s.load == Load::Loaded;
+            let known = s.load == Load::Loaded || extras.is_some();
             let num = |x: usize| if known { x.to_string() } else { String::new() };
             rows.push((s.clone(), t, v, r, size, known, num(t), num(v), num(r)));
         }
@@ -420,7 +437,7 @@ impl AppView {
             .flex()
             .gap(px(12.))
             .child(ui::tile(&p, p.c_db, "Size", &size, "Including system catalogs", None))
-            .child(ui::tile(&p, p.c_schema, "Schemas", &schemas.len().to_string(), &if loaded_all { format!("{empty} empty") } else { String::new() }, None))
+            .child(ui::tile(&p, p.c_schema, "Schemas", &schemas.len().to_string(), &if loaded_all || extras.is_some() { format!("{empty} empty") } else { String::new() }, None))
             .child(ui::tile(
                 &p,
                 p.c_table,
@@ -436,7 +453,7 @@ impl AppView {
             .gap(px(18.))
             .child(header)
             .child(tiles)
-            .child(self.section("Schemas", schemas.len(), vec![col("Name", 0., false), col("Owner", 120., false), col("Tables", 60., true), col("Views", 60., true), col("Routines", 70., true), col("Size", 170., true)], srows, "No schemas.", cx))
+            .child(self.section("Schemas", schemas.len(), vec![col("Name", 0., false), col("Owner", 190., false), col("Tables", 60., true), col("Views", 60., true), col("Routines", 70., true), col("Size", 170., true)], srows, "No schemas.", cx))
             .child(self.section("Largest tables", largest.len(), vec![col("Name", 0., false), col("Rows", 100., true), col("Size", 170., true)], lrows, "No tables yet.", cx))
             .child(self.section("Extensions", exts.len(), vec![col("Name", 0., false), col("Version", 80., false), col("Schema", 110., false), col("What it adds", 380., false)], erows, "No extensions.", cx))
     }

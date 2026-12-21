@@ -71,6 +71,18 @@ pub struct DbExtras {
     pub table_count: i64,
     pub total_rows: i64,
     pub connections: i64,
+    /// Counts and size of every schema, so the overview fills in without opening each one.
+    pub schemas: Vec<SchemaStat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaStat {
+    pub name: String,
+    pub tables: i64,
+    pub views: i64,
+    pub routines: i64,
+    /// Tables, partitions and materialized views with their indexes and toast.
+    pub size_bytes: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
