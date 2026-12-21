@@ -2,6 +2,7 @@
 //! (spec: "App shell", "Explorer tree"), plus opening tabs from tree clicks and menus.
 
 use super::menus::{Act, kind_word};
+use super::multi::PanelRow;
 use super::tabs::{OverviewTab, TabKind};
 use super::ui;
 use super::*;
@@ -159,10 +160,12 @@ impl AppView {
         let Screen::Connected(c) = &self.screen else { return };
         let mut profile = c.profile.clone();
         let password = c.password.clone();
+        let old = c.session;
         if let Some(db) = db {
             profile.database = db;
         }
         self.screen = Screen::Home;
+        self.handle.disconnect(old);
         self.connect_profile(profile, password, cx);
     }
 
@@ -294,12 +297,63 @@ impl AppView {
             )
     }
 
+    /// A saved connection that is not open: click to connect. A failed attempt shows a "!" with the full message.
+    fn render_conn_row(&mut self, ix: usize, profile: &Profile, error: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.pal;
+        let color = p.conn[(profile.color as usize).min(11)];
+        let (p_click, p_chev) = (profile.clone(), profile.clone());
+        let title = format!("Could not connect to {}", profile.name);
+        div()
+            .id(("conn", ix))
+            .h(px(26.))
+            .mx(px(8.))
+            .pl(px(4.))
+            .pr(px(6.))
+            .rounded(px(5.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .cursor_pointer()
+            .hover(|d| d.bg(p.raised))
+            .child(
+                div()
+                    .id(("conn-chev", ix))
+                    .w(px(14.))
+                    .h_full()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::assets::icon("chev-r", 12.).text_color(p.t3))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.connect_profile(p_chev.clone(), None, cx);
+                    })),
+            )
+            .child(crate::assets::icon("server", 14.).text_color(p.t3))
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().font_weight(FontWeight::SEMIBOLD).text_color(p.t2).child(profile.name.clone()))
+            .child(div().size(px(6.)).flex_none().rounded_full().bg(color))
+            .child(div().flex_1())
+            .when_some(error, |d, m| {
+                d.child(
+                    div()
+                        .id(("conn-err", ix))
+                        .flex_none()
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(crate::assets::icon("warn", 15.).text_color(p.red))
+                        .tooltip(move |_, cx| ui::ErrorTip::view(p, &title, &m, cx)),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.connect_profile(p_click.clone(), None, cx)))
+            .into_any_element()
+    }
+
     fn render_explorer(&mut self, cx: &mut Context<Self>) -> Div {
         let p = self.pal;
-        let n = match &self.screen {
-            Screen::Connected(c) => c.tree.rows().len(),
-            _ => 0,
-        };
+        let n = self.panel_rows().len();
         let scroll = self.tree_scroll.clone();
         let head = div()
             .h(px(36.))
@@ -317,27 +371,30 @@ impl AppView {
                     cx.notify();
                 })),
             )
+            .child(ui::icon_button(&p, "new-connection", "server", None).on_click(cx.listener(|this, _, window, cx| this.open_connections_dialog(None, window, cx))))
             .child(ui::icon_button(&p, "new-console", "plus", None).on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx))));
         let list = uniform_list(
             "tree",
             n,
             cx.processor(move |this: &mut Self, range: std::ops::Range<usize>, _w, cx| {
                 let p = this.pal;
-                let rows = match &this.screen {
-                    Screen::Connected(c) => c.tree.rows(),
-                    _ => vec![],
-                };
+                let rows = this.panel_rows();
+                let act_sid = this.session_id();
                 let active = this.active_key().or_else(|| this.connected_selected());
                 let menu_key = match &this.overlay {
                     Some(Overlay::Menu(m)) => Some(m.key.clone()),
                     _ => None,
                 };
-                let conn = this.conn_color();
                 range
-                    .filter_map(|ix| rows.get(ix).cloned().map(|r| (ix, r)))
-                    .map(|(ix, r)| {
+                    .filter_map(|ix| rows.get(ix).map(|r| (ix, r)))
+                    .map(|(ix, pr)| {
+                        let (owner, color, r) = match pr {
+                            PanelRow::Node { owner, color, row } => (*owner, *color, row.clone()),
+                            PanelRow::Conn { profile, error } => return this.render_conn_row(ix, profile, error.clone(), cx),
+                        };
+                        let conn = p.conn[(color as usize).min(11)];
                         let key = r.key.clone();
-                        let is_sel = active.as_deref() == Some(r.key.as_str()) && r.kind != NodeKind::Note;
+                        let is_sel = act_sid == Some(owner) && active.as_deref() == Some(r.key.as_str()) && r.kind != NodeKind::Note;
                         let menu_open = menu_key.as_deref() == Some(r.key.as_str());
                         let (icon, icon_color) = match r.kind {
                             NodeKind::Server => (Some("server"), conn),
@@ -409,6 +466,7 @@ impl AppView {
                                         d.child(crate::assets::icon(if r.expanded { "chev-d" } else { "chev-r" }, 12.).text_color(p.t3)).on_click(cx.listener(
                                             move |this, _, _, cx| {
                                                 cx.stop_propagation();
+                                                this.activate_session(owner, cx);
                                                 let reqs = this.connected_mut().map(|c| c.tree.toggle(&k_chev)).unwrap_or_default();
                                                 this.dispatch(reqs);
                                                 cx.notify();
@@ -418,7 +476,7 @@ impl AppView {
                             )
                             .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(icon_color)))
                             .child(match (&this.rename, r.kind) {
-                                (Some(state), NodeKind::Server) => div()
+                                (Some(state), NodeKind::Server) if act_sid == Some(owner) => div()
                                     .w(px(190.))
                                     .flex_none()
                                     .h(px(24.))
@@ -488,6 +546,7 @@ impl AppView {
                                         .child(crate::assets::icon("more", 14.).text_color(p.t2))
                                         .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                                             cx.stop_propagation();
+                                            this.activate_session(owner, cx);
                                             let pos = ev.position();
                                             this.open_menu(&k_dots, point(pos.x - px(200.), pos.y + px(12.)), cx);
                                         })),
@@ -497,6 +556,7 @@ impl AppView {
                                 if is_note {
                                     return;
                                 }
+                                this.activate_session(owner, cx);
                                 if is_server && ev.click_count() >= 2 {
                                     this.begin_rename(window, cx);
                                     return;
@@ -509,9 +569,11 @@ impl AppView {
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                    this.activate_session(owner, cx);
                                     this.open_menu(&k_menu, ev.position, cx);
                                 }),
                             )
+                            .into_any_element()
                     })
                     .collect::<Vec<_>>()
             }),

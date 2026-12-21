@@ -351,11 +351,8 @@ impl AppView {
                 if connect_after {
                     self.overlay = None;
                     window.focus(&self.focus, cx);
-                    // Switching connection from inside a window leaves the old one first.
-                    if let Screen::Connected(c) = &self.screen {
-                        let s = c.session;
-                        self.handle.disconnect(s);
-                    }
+                    // Saving and connecting reopens this connection with the new settings.
+                    self.close_profile_connection(&saved.id, cx);
                     self.connect_profile(saved, pw, cx);
                 } else if let Screen::Connected(c) = &mut self.screen
                     && c.profile.id == saved.id
@@ -694,21 +691,19 @@ impl AppView {
 
     pub(crate) fn render_connections_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.pal;
-        let open_id = match &self.screen {
-            Screen::Connected(c) => Some(c.profile.id.clone()),
-            _ => None,
-        };
+        let conn_ids = self.connected_ids();
         let profiles: Vec<Profile> = self.store.list().to_vec();
         let snapshot = self.conn_snapshot(cx);
         let Some(d) = self.conn_dialog() else { return div().into_any_element() };
         let selected = d.selected.clone();
-        let is_open = selected.is_some() && selected == open_id;
+        let is_open = selected.as_ref().is_some_and(|s| conn_ids.contains(s));
+        let sel_id = selected.clone().unwrap_or_default();
         let mode = d.data.mode;
         let is_new = selected.is_none();
         let dirty = !is_new && d.baseline.as_ref().zip(snapshot.as_ref()).is_some_and(|(b, s)| b != s);
         let max_h = f32::from(window.viewport_size().height) - 120.;
         let tint = p.conn[(d.data.color as usize).min(11)];
-        let reachable = |id: &str, this: &Self| this.probes.get(id).copied().flatten().is_some() || open_id.as_deref() == Some(id);
+        let reachable = |id: &str, this: &Self| this.probes.get(id).copied().flatten().is_some() || conn_ids.iter().any(|c| c == id);
 
         // Left pane.
         let mut left = div()
@@ -757,7 +752,7 @@ impl AppView {
                             .child(div().font_weight(FontWeight::MEDIUM).overflow_hidden().whitespace_nowrap().child(pr.name.clone()))
                             .child(div().font_family(theme::MONO).text_size(px(11.)).text_color(p.t3).overflow_hidden().whitespace_nowrap().child(addr)),
                     )
-                    .when(open_id.as_deref() == Some(pr.id.as_str()), |d| d.child(div().text_size(px(11.)).text_color(p.green).child("connected")))
+                    .when(conn_ids.contains(&pr.id), |d| d.child(div().text_size(px(11.)).text_color(p.green).child("connected")))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(pr) = this.store.get(&id).cloned() {
                             this.conn_select(Some(pr), Mode::Direct, window, cx);
@@ -1169,9 +1164,9 @@ impl AppView {
                     .bg(p.panel)
                     .border_t_1()
                     .border_color(p.line)
-                    .when(is_open, |x| x.child(ui::button(&p, "cd-disc", None, "Disconnect", Variant::Ghost, false).on_click(cx.listener(|this, _, window, cx| {
+                    .when(is_open, |x| x.child(ui::button(&p, "cd-disc", None, "Disconnect", Variant::Ghost, false).on_click(cx.listener(move |this, _, window, cx| {
                         this.close_overlay(window, cx);
-                        this.disconnect(cx);
+                        this.close_profile_connection(&sel_id, cx);
                     }))))
                     .when(dirty, |x| x.child(div().flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(p.amber).child(div().size(px(6.)).rounded_full().bg(p.amber)).child("Unsaved changes")))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_size(px(12.)).text_color(p.t3).child(note.unwrap_or_default()))

@@ -13,6 +13,7 @@ pub(crate) mod ui;
 mod conn_dialog;
 mod dialogs;
 mod menus;
+mod multi;
 mod overview;
 mod table_views;
 mod palette;
@@ -105,6 +106,10 @@ pub struct AppView {
     store: ProfileStore,
     pal: Palette,
     screen: Screen,
+    /// The other open connections; `screen` holds the active one.
+    parked: Vec<Connected>,
+    /// Why the last attempt to connect each saved connection failed.
+    conn_errors: std::collections::HashMap<String, String>,
     banner: Option<String>,
     focus: FocusHandle,
     tree_scroll: UniformListScrollHandle,
@@ -203,6 +208,8 @@ impl AppView {
             store,
             pal: if crate::settings::load_dark() { theme::dark() } else { theme::light() },
             screen: Screen::Home,
+            parked: vec![],
+            conn_errors: Default::default(),
             banner: None,
             focus: cx.focus_handle(),
             tab_scroll: ScrollHandle::new(),
@@ -240,6 +247,20 @@ impl AppView {
     // ---- engine events -----------------------------------------------------
 
     fn on_event(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
+        // An event for a parked connection is handled with that connection swapped in.
+        if let Some(owner) = self.parked_owner(&ev) {
+            let prev = self.session_id();
+            self.swap_to(owner);
+            self.on_event_active(ev, window, cx);
+            if let Some(prev) = prev {
+                self.swap_to(prev);
+            }
+            return;
+        }
+        self.on_event_active(ev, window, cx);
+    }
+
+    fn on_event_active(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             Event::Connected { request, session, server_version, .. } => {
                 if self.conn_test_event(request, Some(session), None, Some(server_version.to_string()), cx) {
@@ -250,6 +271,7 @@ impl AppView {
                     return;
                 }
                 let profile = profile.clone();
+                self.conn_errors.remove(&profile.id);
                 let dev_expand: Vec<String> = if cfg!(debug_assertions) {
                     std::env::var("OLIFANT_DEV_EXPAND").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default()
                 } else {
@@ -295,10 +317,11 @@ impl AppView {
                 let profile = profile.clone();
                 match error {
                     ConnectError::PasswordRequired => self.screen = Screen::Password { profile },
-                    ConnectError::Cancelled => self.screen = Screen::Home,
+                    ConnectError::Cancelled => self.restore_parked(),
                     e => {
+                        self.conn_errors.insert(profile.id.clone(), e.to_string());
                         self.banner = Some(format!("Could not connect to {}: {e}", profile.name));
-                        self.screen = Screen::Home;
+                        self.restore_parked();
                     }
                 }
             }
@@ -428,6 +451,18 @@ impl AppView {
 
     fn connect_profile(&mut self, profile: Profile, typed_password: Option<String>, cx: &mut Context<Self>) {
         // Debug builds only: lets scripted runs connect without typing a password or touching the keychain.
+        // Already open: just turn to it.
+        if let Some(c) = self.parked.iter().find(|c| c.profile.id == profile.id) {
+            let s = c.session;
+            self.activate_session(s, cx);
+            return;
+        }
+        // Keep the open connection; the new one joins it in the Explorer.
+        if let Screen::Connected(_) = &self.screen
+            && let Screen::Connected(c) = std::mem::replace(&mut self.screen, Screen::Home)
+        {
+            self.parked.push(*c);
+        }
         let dev_password = if cfg!(debug_assertions) { std::env::var("OLIFANT_DEV_PASSWORD").ok() } else { None };
         let remembered = if profile.remember_password && typed_password.is_none() && dev_password.is_none() {
             resolve_password(&KeychainReader(&self.store), &profile.id, true, None).ok().flatten()
@@ -453,9 +488,10 @@ impl AppView {
         if let Screen::Connected(c) = &self.screen {
             self.handle.disconnect(c.session);
         }
-        self.screen = Screen::Home;
+        self.restore_parked();
         self.quick_hits.clear();
         self.overlay = None;
+        self.rename = None;
         cx.notify();
     }
 
@@ -1050,7 +1086,7 @@ impl AppView {
                             })
                         }))
                         .child(self.gbtn("pw-cancel", None, "Cancel", GBtn::Outline, false).on_click(cx.listener(|this, _, _, cx| {
-                            this.screen = Screen::Home;
+                            this.restore_parked();
                             cx.notify();
                         }))),
                 );

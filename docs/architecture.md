@@ -332,3 +332,13 @@ The largest risk is the UI foundation: GPUI is pre-1.0, and the editor is half o
 - [ ] Do private-IP Cloud SQL instances need an SSH or IAP tunnel in version 1?
 - [ ] Should paged results keep a transaction open, or re-run the query with a limit?
 - [x] Is the project open source, and under which licence? Yes, MIT (`LICENSE`).
+
+## Several connections in one window
+
+The Explorer lists every saved connection, like the data sources of an IDE. A connected one shows
+its tree; the others are one line, and a click connects. `Screen::Connected` holds the active
+connection, which every view reads; the rest wait in `AppView::parked`. Using a row of another
+connection swaps it in (`view/multi.rs`), and an engine event for a parked connection is handled
+with that connection swapped in for the moment, so consoles keep running in the background.
+Opening a connection never closes another; Disconnect closes only the one it is used on. A failed
+attempt leaves a "!" on the connection's line with the full message in a hover card.

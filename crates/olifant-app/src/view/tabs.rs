@@ -67,7 +67,7 @@ impl Tab {
     }
 }
 
-fn console_of(ev: &ConsoleEvent) -> Option<ConsoleId> {
+pub(super) fn console_of(ev: &ConsoleEvent) -> Option<ConsoleId> {
     use ConsoleEvent::*;
     match ev {
         Opened { console, .. }
