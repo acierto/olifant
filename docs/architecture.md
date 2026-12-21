@@ -342,3 +342,10 @@ connection swaps it in (`view/multi.rs`), and an engine event for a parked conne
 with that connection swapped in for the moment, so consoles keep running in the background.
 Opening a connection never closes another; Disconnect closes only the one it is used on. A failed
 attempt leaves a "!" on the connection's line with the full message in a hover card.
+
+## Dropping objects
+
+A drop is confirmed with one OK click; nothing is typed (decision of 2026-12-21, overriding the
+"type the name" rule of the design board). The dialog still names the object, warns that it cannot
+be undone and shows the statement. The box that closes open connections or drops what is inside a
+schema starts ticked.

@@ -134,7 +134,7 @@ impl AppView {
         self.overlay = Some(Overlay::Drop(DropState {
             key: key.into(),
             target,
-            check: false,
+            check: connections > 0 || objects > 0,
             typed,
             rules,
             error: None,
@@ -463,7 +463,7 @@ impl AppView {
                     .justify_end()
                     .gap(px(8.))
                     .child(ui::button(&p, "dr-cancel", None, "Cancel", Variant::Outline, false).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
-                    .child(ui::button(&p, "dr-ok", None, &format!("Drop {word}"), Variant::Danger, blocked).on_click(cx.listener(|this, _, window, cx| this.run_drop(window, cx)))),
+                    .child(ui::button(&p, "dr-ok", None, "OK", Variant::Danger, blocked).on_click(cx.listener(|this, _, window, cx| this.run_drop(window, cx)))),
             );
         ui::dialog(&p, 500., body).into_any_element()
     }

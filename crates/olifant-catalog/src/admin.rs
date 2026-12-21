@@ -164,20 +164,21 @@ pub struct DropRules {
 }
 
 /// `open_connections`: connections to a database; `objects`: objects inside a schema.
+/// A drop is confirmed with one click: nothing has to be typed. The box that closes connections or
+/// drops what is inside starts ticked, so OK does what the dialog says.
 pub fn drop_rules(t: &Target, open_connections: usize, objects: usize) -> DropRules {
     match t {
         Target::Database { .. } if open_connections > 0 => DropRules {
             checkbox: Some(format!("Close its {open_connections} open connection{} first", if open_connections == 1 { "" } else { "s" })),
-            checkbox_required: true,
-            type_name: true,
+            checkbox_required: false,
+            type_name: false,
         },
-        Target::Database { .. } => DropRules { checkbox: None, checkbox_required: false, type_name: true },
         Target::Schema { .. } if objects > 0 => DropRules {
             checkbox: Some(format!("Also drop the {objects} objects inside it")),
-            checkbox_required: true,
-            type_name: true,
+            checkbox_required: false,
+            type_name: false,
         },
-        Target::Schema { .. } | Target::Role { .. } => DropRules { checkbox: None, checkbox_required: false, type_name: false },
+        Target::Database { .. } | Target::Schema { .. } | Target::Role { .. } => DropRules { checkbox: None, checkbox_required: false, type_name: false },
         _ => DropRules {
             checkbox: Some("Also drop anything that depends on it".into()),
             checkbox_required: false,
@@ -248,21 +249,18 @@ mod tests {
     }
 
     #[test]
-    fn drop_rules_follow_the_spec() {
+    fn a_drop_needs_one_click_and_no_typing() {
         let db = Target::Database { name: "a".into() };
         let r = drop_rules(&db, 2, 0);
-        assert!(r.checkbox_required && r.type_name);
+        assert!(!r.checkbox_required && !r.type_name);
         assert_eq!(r.checkbox.as_deref(), Some("Close its 2 open connections first"));
         let r = drop_rules(&db, 0, 0);
-        assert!(r.checkbox.is_none() && r.type_name);
+        assert!(r.checkbox.is_none() && !r.type_name);
         let sch = Target::Schema { name: "a".into() };
         let r = drop_rules(&sch, 0, 15);
-        assert!(r.checkbox_required && r.type_name);
+        assert!(!r.checkbox_required && !r.type_name);
         assert_eq!(r.checkbox.as_deref(), Some("Also drop the 15 objects inside it"));
-        let r = drop_rules(&sch, 0, 0);
-        assert!(r.checkbox.is_none() && !r.type_name);
-        let r = drop_rules(&rel(RelationKind::Table), 0, 0);
-        assert!(!r.checkbox_required && r.checkbox.is_some() && !r.type_name);
+        assert!(drop_rules(&rel(RelationKind::Table), 0, 0).checkbox.is_some());
         assert!(drop_rules(&Target::Role { name: "r".into() }, 0, 0).checkbox.is_none());
     }
 }
