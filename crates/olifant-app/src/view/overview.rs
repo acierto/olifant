@@ -85,7 +85,7 @@ impl AppView {
             .items_center()
             .gap(px(8.))
             .child(crate::assets::icon(icon, 14.).text_color(color))
-            .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(name.to_string()))
+            .child(div().min_w_0().overflow_hidden().text_ellipsis().font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(name.to_string()))
             .children(extra)
             .into_any_element()
     }
@@ -95,6 +95,7 @@ impl AppView {
         div()
             .overflow_hidden()
             .whitespace_nowrap()
+            .text_ellipsis()
             .text_color(color.unwrap_or(p.t2))
             .when(mono, |d| d.font_family(theme::MONO).text_size(px(12.5)))
             .child(t.into())
@@ -148,7 +149,7 @@ impl AppView {
                 .border_color(p.line2)
                 .hover(|d| d.bg(p.panel));
             for (i, (c, cell)) in cols.iter().zip(r.cells).enumerate() {
-                let w = div().px(px(12.)).overflow_hidden().when(c.right, |d| d.flex().justify_end()).child(cell);
+                let w = div().px(px(12.)).overflow_hidden().whitespace_nowrap().text_ellipsis().when(c.right, |d| d.flex().justify_end()).child(cell);
                 row = row.child(if c.w > 0. { w.w(px(widths[i] + 24.)).flex_none() } else { w.flex_1().min_w_0() });
             }
             if let Some(k) = r.key {
