@@ -394,3 +394,41 @@ impl Render for ErrorTip {
             .child(div().text_color(p.t2).font_family(crate::theme::MONO).text_size(px(11.5)).child(self.text.clone()))
     }
 }
+
+/// The small "Production" tag: red at 14% as fill, red text, 11 px semibold, shield icon.
+pub fn production_tag(p: &Palette) -> Div {
+    let mut fill = p.red;
+    fill.a = 0.14;
+    div()
+        .h(px(18.))
+        .px(px(6.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(4.))
+        .bg(fill)
+        .text_color(p.red)
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(crate::assets::icon("shield", 11.).text_color(p.red))
+        .child("Production")
+}
+
+/// The neutral "Read-only" tag with a lock.
+pub fn read_only_tag(p: &Palette) -> Div {
+    div()
+        .h(px(18.))
+        .px(px(6.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(4.))
+        .bg(p.raised)
+        .text_color(p.t2)
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(crate::assets::icon("lock", 11.).text_color(p.t2))
+        .child("Read-only")
+}

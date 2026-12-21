@@ -102,3 +102,15 @@ Source of truth: `docs/design/ui-implementation-spec.md` (section names below ma
 - [ ] 14.1 Roles and Extensions load with real counts, Extensions under each database, schema fact line fixed
 - [ ] 14.2 Walk the acceptance checklist in light and dark, record results and screenshots notes in `docs/design/README.md`
 - [ ] 14.3 Update `docs/architecture.md` and README for new modules; full test suite on fixtures; clippy clean; commit and push
+
+## 15. Production connections (design of 2026-12-21, spec sections "Production connections" and "Confirming a statement on production")
+
+- [x] 15.1 The amber full-width banner and the toolbar PRODUCTION badge are removed
+- [x] 15.2 A 2 px red frame around the window on a production connection; the title-bar strip is red
+- [x] 15.3 "Production" tag (and "Read-only" tag) in the connection switcher; red "Production" block at the left of the status bar
+- [x] 15.4 Console toolbar guard chip ("Asks before changes", "Makes changes: asks before it runs", "Read-only: this statement will not be sent")
+- [x] 15.5 Run turns red "Run on production…" only while the current statement changes data or structure (parsed with the engine classifier)
+- [x] 15.6 "Run this on production?" confirmation (statement, connection, auto-commit sentence); Cancel first, Esc cancels, Enter does not confirm
+- [x] 15.7 Read-only: Run dimmed for a changing statement; pressing it reports "Read-only connection: the statement was not sent." in the status bar
+- [x] 15.8 Table review panel: red "Submit to production", no second question
+- [ ] 15.9 Check the frame, tags and dialog in the dark theme on a real window (not yet looked at)

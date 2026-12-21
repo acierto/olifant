@@ -188,6 +188,38 @@ A connected window has four fixed parts: a title bar on top, the Explorer on the
 - Left to right: a 7 px dot in the connection color with the server version, the host and port in text-3, then the result of the last action. Examples: “Statement finished in 3 ms”, “3 changes committed in 4 ms”, “Renamed table to clients”.
 - Right: a count for the current tab (“8 rows”, “4 of 8 rows”, “15 objects”, “6 nodes”), then the transaction state: “Auto-commit”, “Manual commit”, or “Transaction open” in amber.
 
+### Production connections
+
+A connection marked Production is shown by a thin frame around the whole window and by a red Run button at the moment a statement would make changes. There is no full-width banner and no “PRODUCTION” badge in the toolbar; remove both from the current build.
+
+| Where | What it shows | Details |
+| --- | --- | --- |
+| Window | A 2 px frame in the red token around the whole window content | Drawn above everything, including dialogs and the scrim, and it takes no layout space. The 3 px strip at the top of the title bar is red too, whatever the connection color is. |
+| Connection switcher | A “Production” tag after the database name | 18 px high, 4 px radius, red at 14% as fill, red text, 11 px at weight 600, with an 11 px shield icon. A read-only connection adds a neutral “Read-only” tag with a lock icon (raised fill, text-2). |
+| Status bar | A solid red block at the left end reading “Production” | Full height of the bar, accent-fg text, 11.5 px at weight 600, shield icon. The rest of the bar keeps its normal content. |
+| Console toolbar | A guard chip at the right, before the line count | Reads “Asks before changes”. While the editor holds a statement that makes changes it reads “Makes changes: asks before it runs” on a stronger red tint. |
+| Run button | Stays blue “Run” for statements that only read | For a statement that makes changes it becomes a filled red button labelled “Run on production…”. The shortcut is unchanged. |
+| Review and submit panel | The Submit button reads “Submit to production” and is filled red | The panel already shows the SQL, so it does not ask a second time. |
+
+A statement makes changes when it is anything other than a plain read: insert, update, delete, merge, truncate, any DDL, grant or revoke, call, do, copy, vacuum, reindex and refresh. Decide this from the parsed statement, not from the first word, so that a `with` query that modifies data and a function call in a `select` are treated as the server would treat them where that can be known.
+
+### Confirming a statement on production
+
+- Pressing Run on a statement that makes changes opens a confirmation, up to 520 px wide, over the scrim.
+- Header: the connection’s emblem at 38 px, the title “Run this on production?”, the connection and database names under it in text-2, and the Production tag at the right.
+- Body: the exact statement in a mono box that scrolls after about nine lines, then one sentence. With auto-commit: “This statement makes changes. Auto-commit is on, so they take effect at once.” In a manual transaction: “This statement makes changes. It runs inside your transaction, and nothing is final until you commit.”
+- Buttons: Cancel (ghost) and “Run on production” (filled red, with the play icon). Focus starts on Cancel. Esc cancels. Enter does not confirm unless the red button has focus.
+- Rename and Drop from the menus already show their statement and need no second confirmation.
+- On a read-only connection nothing is asked: the Run button is dimmed for a statement that makes changes, the guard chip reads “Read-only: this statement will not be sent”, and pressing Run shows “Read-only connection: the statement was not sent.” in the status bar.
+
+Done when:
+
+- [ ] The yellow banner and the toolbar badge are gone, and the window has the red frame instead
+- [ ] The switcher tag and the status bar block appear only on a Production connection
+- [ ] Run turns red only while the statement would make changes, and asks before it runs
+- [ ] Submit in the review panel reads “Submit to production”
+- [ ] All of it is correct in the dark theme, where the red token is the lighter red
+
 ## Start page
 
 The app opens on the start page, and returns to it after Disconnect. It replaces the Explorer and tabs entirely and has a surface background.
@@ -238,50 +270,69 @@ A 26 px bar with a grey dot and “Not connected” on the left, and “2 saved 
 
 ## Connections dialog
 
-One dialog creates, edits, tests and switches connections. It opens from the connection switcher, from Edit or New connection on the start page, and from the Connections command.
+One dialog creates, edits, tests and switches connections. It replaces the separate full-page “New connection” form in the current build. It opens from the connection switcher, from Edit or an add tile on the start page, and from ⌘N.
 
 ### Layout
 
-The dialog is up to 900 px wide over the scrim, with two panes.
+The dialog is about 960 px wide over the scrim, with a 270 px left pane and a form pane. It has the dialog shadow and an 8 px radius. Long forms scroll inside the form pane; the button row stays in view.
 
-- Left pane, 250 px, surface fill: the title “Connections” in 14 px weight 600 with a plus icon button, then one 44 px row per saved connection, then a “New connection” row with a plus icon.
-- Each connection row has a 10 px dot in its color, the name at weight 500, and `host:port · database` in 11 px mono text-3. The connection that is open shows “connected” in green on the right. The selected row has the selection fill.
-- Right pane: the connection’s name (or “New connection”) in 15 px weight 600, with a Direct and Cloud SQL segmented control on the right. Below that come the form, the options, and the button row.
+- Left pane, surface fill: the title “Connections” with the count in text-3, then one row per saved connection. A row holds the 28 px elephant emblem in the connection color, the name at weight 500 (one line, ellipsis), and the address in mono text-2. The open connection shows a small “connected” chip.
+- The selected row has the bg fill and a 2 px accent inset frame. Rows have no colored side stripe.
+- Under the rows: a dashed-outline row “+ New connection” with the ⌘N key hint. It is selected while a new connection is being written.
+- Form pane, top: the identity row. A 56 px emblem that follows the chosen color, with the eye open once a test or a connection has succeeded. Then a small label (“New connection”, or “Name” for a saved one) with the type chip beside it, and the Name input with the placeholder “Name, for example: staging”. At the right, the 12 connection colors as 18 px round swatches in a 6 × 2 grid; the chosen one has a 2 px ring.
+- Type: a segmented control, Direct or Google Cloud SQL, shown for new connections only. A saved connection shows its type as a chip and cannot change type.
+- Form body: two columns that fall to one column when the pane is narrower than about 620 px. Section labels are 11 px, uppercase, text-3.
 
 ### Direct form
 
-| Field | Notes |
-| --- | --- |
-| Name | Full width. Placeholder “For example: staging” |
-| Host, Port | On one line, host three times as wide as port. Mono |
-| Database, User | On one line. Mono |
-| Password, SSL | On one line. SSL is a select: verify-full, require, prefer, disable |
-| Certificates | A collapsed section with a chevron. Opens to Root certificate, Client certificate and Client key, each with the placeholder “Choose a PEM file” |
+| Section | Fields | Notes |
+| --- | --- | --- |
+| Server | Paste a connection URL (new connections only), Host with Port, Database | A pasted `postgres://` URL fills host, port, database, user and SSL mode. Any password in it is removed from the field and goes to the keychain. Defaults: localhost, 5432, postgres. |
+| Sign-in | User, Password with a show or hide button, “Save password in keychain” (checked) | For a saved connection the password placeholder reads “Saved in keychain”. |
+| Encryption | SSL mode (custom dropdown), then one sentence explaining the chosen mode; Certificates, collapsed | Options: verify-full, require, prefer, disable, each with a detail line. New connections default to verify-full. |
+| Safety | Read-only, Production | Each is a checkbox with a title at weight 500 and a 12 px explanation in text-2. |
 
 ### Cloud SQL form
 
-| Field | Notes |
-| --- | --- |
-| Name | Full width |
-| Google Cloud project | Mono |
-| Instance | A select. It reads “Enter a project to list instances” until a project is given, then lists that project’s instances |
-| Database | Mono, default “postgres” |
-| Log in with | A select: “IAM, as your Google account” or “Database user and password” |
+| Field | Control | Notes |
+| --- | --- | --- |
+| Google account | Segmented: gcloud sign-in, Service-account key | gcloud sign-in shows a green box “Signed in to gcloud as \<email>” with a Switch button. Service-account key shows a Key file path input (mono) with a Browse… button and the hint “Olifant saves the path to this file, never the key inside it.” |
+| Instance | Project dropdown, then Instance dropdown | A project option shows its instance count. An instance option shows region and version. Instance is disabled and reads “Choose a project first” until a project is chosen. After a choice, two chips show the region (mono) and the server version. |
+| Type it in instead | Text link at the right of the Instance label | Swaps the two dropdowns for text inputs: Project, then Instance and Region side by side. Values carry over. Hint: “For accounts that are not allowed to list projects or instances.” The link then reads “Pick from a list”. |
+| Database | Text input, mono | Default postgres. |
+| Log in with | Segmented: Google account (IAM), Database user |  |
+| Database user, IAM | Text input, mono | Prefilled with the gcloud email, or with the service account name without `.gserviceaccount.com`. Hint under it says which, and that no password is stored. |
+| Database user, password | User, Password with show or hide, keychain checkbox | Shown only for Database user. |
+| Network path | Custom dropdown: Public IP, Private IP, Private Service Connect | Each option has a detail line. One sentence under the field explains the chosen path. Default Public IP. |
+| How it connects | Static text | “Encrypted with a short-lived certificate on every path, with no proxy to run. Your account needs the Cloud SQL Client role, and Cloud SQL Instance User for IAM login.” |
+| Safety | Read-only, Production | Same as the Direct form. |
 
-Under the Cloud SQL fields, in text-2: “Uses your gcloud sign-in. No proxy process or driver setup is needed.”
+Test connection and Connect are enabled once a project and an instance are set, plus a region when typed in, plus a key file when Service-account key is chosen.
 
-### Options, shown under both forms
+### Form controls, light and dark
 
-- Color: five swatches (teal, blue, violet, amber, red). Each is a 26 px target holding a 14 px dot, and the chosen one has a 2 px ring in the main text color. A hint beside them reads “Tints the window edge and status bar, so you can tell databases apart.” Picking a color applies at once.
-- Three checkboxes: “Save password in keychain” (on by default), “Read-only” and “Production”.
+Every control takes its colors from the tokens, so it changes with the theme. The current build keeps white inputs, white secondary buttons and dark checkbox labels in the dark theme; all three are wrong.
 
-### Button row
+| Control | Fill | Border | Text |
+| --- | --- | --- | --- |
+| Text input, dropdown trigger | bg | 1 px line, 6 px radius, 30 px high | text; placeholder text-3 |
+| Input or dropdown with focus | bg | 1 px accent plus a 3 px sel ring | text |
+| Field label | none | none | 12 px, weight 500, text-2 |
+| Segmented control | raised track; the chosen segment has the bg fill | none | text-2; chosen segment accent, weight 500 |
+| Primary button (Connect) | accent | none | accent-fg |
+| Outline button (Save, Test connection, Browse…) | transparent; raised on hover | 1 px line | text |
+| Ghost button (Cancel) | transparent; raised on hover | none | text-2 |
+| Checkbox | accent when checked | browser default tinted with accent | label in text, explanation in text-2 |
+| Dropdown list | bg, dialog shadow, 8 px radius | 1 px line | option name in text, detail line in text-3, check on the chosen option |
 
-A 1 px line border separates the button row from the form.
+No control uses a hard-coded white or black. Destructive actions (Delete on the start page) are a ghost icon button that asks for confirmation, not a filled red button.
 
-- Left: the test result. “Not tested yet” in text-3, then “Connected in 18 ms · TLS 1.3” in green after a successful test.
-- Right, in order: Disconnect (ghost, shown only when the selected connection is the open one), Test (ghost), Cancel (outline), Save (outline, saves without connecting), Connect (primary, saves and connects).
-- Passwords are stored in the operating system keychain and are never shown or written to a file.
+### Test result and button row
+
+- Test connection shows a result box above the button row with four steps. Direct: Reach server, Encrypt, Sign in, Read version. Cloud SQL: Google sign-in, Find instance, Encrypt, Sign in.
+- While it runs, the first step shows a spinner and the rest are text-3. On success the box turns to the green tint, every step has a check, and the server version is shown. On failure the box shows the failed step in red with the server’s message, and the later steps stay text-3.
+- Any change to the form clears the result.
+- Button row, above a 1 px line: at the left, Disconnect when this connection is open, and “Unsaved changes” in amber when a saved connection was edited. At the right: Test connection (outline), Cancel (ghost), Save (outline), Connect (primary). Connect saves first.
 
 ## Explorer tree
 
@@ -795,13 +846,15 @@ The redesign is implemented when every item below is true in both themes. Each i
 
 ### Connections dialog
 
-- [ ] The left pane lists connections with color dots and marks the open one “connected”
-- [ ] The Direct form has Name, Host, Port, Database, User, Password, SSL and a collapsed Certificates section
-- [ ] The Cloud SQL form has Name, Project, Instance, Database and Log in with
-- [ ] Five color swatches set the connection color, and the window tint follows
-- [ ] The three checkboxes exist: Save password in keychain, Read-only, Production
-- [ ] The buttons are Disconnect (when open), Test, Cancel, Save and Connect, with only Connect primary
-- [ ] Test reports its result at the bottom left
+- [ ] New and saved connections are edited in the one dialog; there is no separate full-page form
+- [ ] Inputs, dropdowns, buttons and checkbox labels take their colors from the tokens in both themes; nothing is white in the dark theme
+- [ ] The identity row shows the emblem, the name and the 12 colors, and the emblem follows the chosen color
+- [ ] The Direct form has the four sections Server, Sign-in, Encryption and Safety, and a pasted URL fills the fields
+- [ ] The Cloud SQL form has the account type, project and instance from a list or typed in with a region, IAM or database user, and the network path
+- [ ] Every dropdown is the custom dropdown, with a detail line per option
+- [ ] Test connection shows the four steps, and a failure names the step with the server’s message
+- [ ] Read-only and Production each have an explanation and are saved with the connection
+- [ ] The dialog has one primary button, Connect, and no filled red Delete button
 
 ### Explorer tree
 

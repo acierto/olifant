@@ -485,7 +485,6 @@ impl AppView {
         let message = t.message.clone();
         let filter_error = t.filter_error.clone();
         let submit_error = t.submit_error.clone();
-        let confirm = t.confirm_submit;
         let saving = t.submit_request.is_some();
         let preview_open = t.preview_open;
         let running = t.link.running.is_some();
@@ -606,31 +605,6 @@ impl AppView {
         if let Some(e) = errors_out.filter(|_| !has_grid) {
             banners = banners.child(note(e, p.red));
         }
-        if confirm {
-            let name = self.profile().map(|p| p.name.clone()).unwrap_or_default();
-            banners = banners.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .bg(p.amber_bg)
-                    .border_b_1()
-                    .border_color(p.line)
-                    .child(div().flex_1().text_color(p.amber).child(format!(
-                        "Save {edited} changed, {inserted} new and {deleted} deleted row{} on the production connection \"{name}\"?",
-                        if pending == 1 { "" } else { "s" }
-                    )))
-                    .child(self.gbtn(("conf-ok", id as usize), None, "Save", GBtn::Primary, false).on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, true, cx))))
-                    .child(self.gbtn(("conf-no", id as usize), None, "Cancel", GBtn::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(t) = this.table_mut(id) {
-                            t.confirm_submit = false;
-                        }
-                        cx.notify();
-                    }))),
-            );
-        }
         let _ = production;
         let review = if preview_open && pending > 0 {
             let title = format!("Review {pending} change{} to {}.{}", if pending == 1 { "" } else { "s" }, t_schema(self, id), t_name(self, id));
@@ -656,7 +630,11 @@ impl AppView {
                             .flex_col()
                             .gap(px(10.))
                             .child(div().text_color(p.t2).child("Runs in one transaction. If a row changed since you loaded it, nothing is saved."))
-                            .child(ui::button(&p, ("submit", id as usize), Some("check"), "Submit", Variant::Primary, saving).on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, false, cx))))
+                            // The panel already shows the SQL, so on production this is the only question.
+                            .child(
+                                ui::button(&p, ("submit", id as usize), Some("check"), if production { "Submit to production" } else { "Submit" }, if production { Variant::Danger } else { Variant::Primary }, saving)
+                                    .on_click(cx.listener(move |this, _, _, cx| this.submit_table(id, true, cx))),
+                            )
                             .child(ui::button(&p, ("keep", id as usize), None, "Keep editing", Variant::Outline, false).on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(t) = this.table_mut(id) {
                                     t.preview_open = false;

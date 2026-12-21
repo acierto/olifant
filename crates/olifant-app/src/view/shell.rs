@@ -227,8 +227,10 @@ impl AppView {
             Screen::Connected(c) => (c.profile.name.clone(), c.tree.current_db().to_string()),
             _ => (String::new(), String::new()),
         };
-        let strip = self.conn_color();
-        let dot = strip;
+        let (production, read_only) = self.profile().map(|p| (p.production, p.read_only)).unwrap_or((false, false));
+        let dot = self.conn_color();
+        // The strip at the top is red on a production connection, whatever the connection colour.
+        let strip = if production { p.red } else { dot };
         div()
             .flex_none()
             .flex()
@@ -262,6 +264,8 @@ impl AppView {
                             .child(div().size(px(8.)).rounded_full().bg(dot))
                             .child(div().font_weight(FontWeight::MEDIUM).child(name))
                             .child(div().text_color(p.t3).child(db))
+                            .when(production, |d| d.child(ui::production_tag(&p)))
+                            .when(read_only, |d| d.child(ui::read_only_tag(&p)))
                             .child(crate::assets::icon("chev-d", 12.).text_color(p.t3))
                             .on_click(cx.listener(|this, _, window, cx| this.open_connections_dialog(None, window, cx))),
                     )
@@ -601,6 +605,7 @@ impl AppView {
             olifant_connect::ConnectionMode::CloudSql(s) => s.connection_name(),
         };
         let tint = ui::mix(p.panel, self.conn_color(), 0.14);
+        let production = c.profile.production;
         let (count, txn) = self.status_right();
         div()
             .h(px(26.))
@@ -614,6 +619,25 @@ impl AppView {
             .border_color(p.line)
             .text_size(px(12.))
             .text_color(p.t2)
+            // A solid red block at the left end, the full height of the bar.
+            .when(production, |d| {
+                d.child(
+                    div()
+                        .h_full()
+                        .flex_none()
+                        .ml(px(-12.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .bg(p.red)
+                        .text_color(p.accent_fg)
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(crate::assets::icon("shield", 12.).text_color(p.accent_fg))
+                        .child("Production"),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -703,7 +727,7 @@ impl AppView {
             Some(Overlay::Drop(_)) => Some(self.render_drop_dialog(cx)),
             Some(Overlay::Palette(_)) => Some(self.render_palette(cx)),
             Some(Overlay::Connections(_)) => Some(self.render_connections_dialog(window, cx)),
-            None => None,
+            None => self.render_run_confirm(cx),
         };
         let _ = (p, kind_word, Act::NewConsole, GroupKind::Tables);
         div()

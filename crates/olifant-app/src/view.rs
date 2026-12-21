@@ -39,6 +39,8 @@ pub(crate) enum GBtn {
     Primary,
     Outline,
     Ghost,
+    /// Filled red: a statement that changes a production database.
+    Danger,
 }
 
 /// What is drawn over the window: a menu, a dialog or the palette (spec: dialogs over a scrim).
@@ -771,6 +773,11 @@ impl AppView {
             _ => None,
         };
         if let Some(id) = active {
+            // Esc cancels the "Run this on production?" question.
+            if key == "escape" && self.console_ref(id).is_some_and(|c| c.link.confirm.is_some()) {
+                self.cancel_run_confirm(id, cx);
+                return;
+            }
             if key == "escape" && self.has_open_edit(id) {
                 self.cancel_cell_edit(id, window, cx);
                 return;
@@ -890,7 +897,7 @@ impl AppView {
     pub(crate) fn gbtn_c(&self, id: impl Into<ElementId>, icon: Option<&str>, icon_color: Option<Rgba>, label: &str, style: GBtn, disabled: bool) -> Stateful<Div> {
         let p = self.pal;
         let fg = match style {
-            GBtn::Primary => p.accent_fg,
+            GBtn::Primary | GBtn::Danger => p.accent_fg,
             _ => p.t2,
         };
         div()
@@ -905,14 +912,16 @@ impl AppView {
             .border_color(if style == GBtn::Outline { p.line } else { rgba(0x00000000) })
             .text_color(if style == GBtn::Outline { p.text } else { fg })
             .when(style == GBtn::Primary, |d| d.bg(p.accent).font_weight(FontWeight::SEMIBOLD))
+            .when(style == GBtn::Danger, |d| d.bg(p.red).font_weight(FontWeight::SEMIBOLD))
             .when(disabled, |d| d.opacity(0.45))
             .when(!disabled, |d| {
                 d.cursor_pointer().hover(|d| match style {
                     GBtn::Primary => d.bg(p.accent),
+                    GBtn::Danger => d.bg(p.red),
                     _ => d.bg(p.raised).text_color(p.text),
                 })
             })
-            .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(if style == GBtn::Primary { p.accent_fg } else { icon_color.unwrap_or(p.t2) })))
+            .when_some(icon, |d, name| d.child(crate::assets::icon(name, 14.).text_color(if matches!(style, GBtn::Primary | GBtn::Danger) { p.accent_fg } else { icon_color.unwrap_or(p.t2) })))
             .child(label.to_string())
     }
 
@@ -934,18 +943,6 @@ impl AppView {
 
     pub(crate) fn seg_box(&self) -> Div {
         div().flex().items_center().p(px(2.)).rounded(px(7.)).bg(self.pal.raised)
-    }
-
-    fn badge(&self, text: &str) -> Div {
-        let p = self.pal;
-        div()
-            .px_2()
-            .rounded_sm()
-            .bg(p.amber_bg)
-            .text_color(p.amber)
-            .text_xs()
-            .font_weight(FontWeight::BOLD)
-            .child(text.to_string())
     }
 
     fn field(&self, label: &str, body: impl IntoElement) -> Div {
@@ -1063,22 +1060,11 @@ impl Render for AppView {
             .text_color(p.text)
             .font_family(theme::SANS)
             .text_size(px(13.))
-            // A production connection carries an amber bar across the whole window.
-            .when(production, |d| {
-                d.child(
-                    div()
-                        .h(px(22.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(p.amber_bg)
-                        .text_color(p.amber)
-                        .text_xs()
-                        .font_weight(FontWeight::BOLD)
-                        .child("PRODUCTION"),
-                )
-            })
+            .relative()
             .child(div().flex_1().min_h_0().relative().child(body).when(start_dialog.is_some(), |d| d.children(start_dialog)))
+            // A production connection: a thin red frame around the window, above everything and
+            // taking no space. It lets every click through.
+            .when(production, |d| d.child(div().absolute().inset_0().border_2().border_color(p.red)))
     }
 }
 

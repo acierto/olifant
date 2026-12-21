@@ -120,7 +120,7 @@ impl AppView {
         }
     }
 
-    fn console_ref(&self, id: u64) -> Option<&ConsoleTab> {
+    pub(super) fn console_ref(&self, id: u64) -> Option<&ConsoleTab> {
         match &self.tab(id)?.kind {
             TabKind::Console(c) => Some(c),
             _ => None,
@@ -153,6 +153,7 @@ impl AppView {
 
     pub(super) fn run_console(&mut self, id: u64, mode: RunMode, _window: &mut Window, cx: &mut Context<Self>) {
         let stmts = self.statements_to_run(id, mode, cx);
+        let read_only = self.profile().is_some_and(|p| p.read_only);
         let Some(c) = self.console_mut(id) else { return };
         let Some(console) = c.link.console else { return };
         if stmts.is_empty() {
@@ -163,12 +164,117 @@ impl AppView {
         if c.link.running.is_some() {
             return;
         }
+        if read_only && stmts.iter().any(|s| classify::classify(s).changes_database()) {
+            self.set_status("Read-only connection: the statement was not sent.");
+            cx.notify();
+            return;
+        }
+        let Some(c) = self.console_mut(id) else { return };
         c.explain = None;
         c.explain_confirm = None;
         c.messages_open = false;
         c.history_open = false;
         c.link.last_run = stmts.clone();
         self.handle.run(console, stmts, false);
+        cx.notify();
+    }
+
+    /// The chip at the right of the toolbar: what the connection's flags do to the next Run.
+    fn guard_chip(&self, production: bool, read_only: bool, changes: bool) -> Div {
+        let p = self.pal;
+        let (text, strong, icon, fg) = if read_only {
+            if changes { ("Read-only: this statement will not be sent", true, "lock", p.red) } else { ("Read-only", false, "lock", p.t2) }
+        } else if changes {
+            ("Makes changes: asks before it runs", true, "shield", p.red)
+        } else {
+            debug_assert!(production);
+            ("Asks before changes", false, "shield", p.red)
+        };
+        let mut fill = if read_only && !changes { p.raised } else { p.red };
+        if !(read_only && !changes) {
+            fill.a = if strong { 0.2 } else { 0.1 };
+        }
+        div()
+            .h(px(22.))
+            .px(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .rounded(px(5.))
+            .bg(fill)
+            .text_color(fg)
+            .text_size(px(11.5))
+            .font_weight(if strong { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+            .child(crate::assets::icon(icon, 12.).text_color(fg))
+            .child(text)
+    }
+
+    /// "Run this on production?": the exact statement, where it runs, and what auto-commit means.
+    /// Shown while the engine holds a changing statement back; Cancel is the default.
+    pub(super) fn render_run_confirm(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.pal;
+        let id = self.active_tab_id()?;
+        let c = self.console_ref(id)?;
+        c.link.confirm.as_ref()?;
+        let manual = c.link.manual;
+        let sql = c.link.last_run.join(";\n\n");
+        let prof = self.profile()?.clone();
+        let db = match &self.screen {
+            Screen::Connected(s) => s.tree.current_db().to_string(),
+            _ => String::new(),
+        };
+        let tint = p.conn[(prof.color as usize).min(11)];
+        let sentence = if manual {
+            "This statement makes changes. It runs inside your transaction, and nothing is final until you commit."
+        } else {
+            "This statement makes changes. Auto-commit is on, so they take effect at once."
+        };
+        let mut sqlbox = div().id("run-confirm-sql").max_h(px(9. * 20. + 20.)).overflow_y_scroll().restrict_scroll_to_axis().p(px(10.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.panel);
+        for l in ui::sql_lines(&p, &sql) {
+            sqlbox = sqlbox.child(l);
+        }
+        let body = div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .p(px(18.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(ui::mascot(&p, tint, 38., true))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Run this on production?"))
+                            .child(div().text_color(p.t2).whitespace_nowrap().overflow_hidden().text_ellipsis().child(format!("{} · {}", prof.name, db))),
+                    )
+                    .child(ui::production_tag(&p)),
+            )
+            .child(div().p(px(18.)).flex().flex_col().gap(px(12.)).child(sqlbox).child(div().text_color(p.t2).child(sentence)))
+            .child(
+                div()
+                    .px(px(18.))
+                    .pb(px(18.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(ui::button(&p, "rc-cancel", None, "Cancel", ui::Variant::Ghost, false).on_click(cx.listener(move |this, _, _, cx| this.cancel_run_confirm(id, cx))))
+                    .child(ui::button(&p, "rc-run", Some("play"), "Run on production", ui::Variant::Danger, false).on_click(cx.listener(move |this, _, _, cx| this.confirm_run(id, cx)))),
+            );
+        Some(ui::dialog(&p, 520., body).into_any_element())
+    }
+
+    pub(super) fn cancel_run_confirm(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(c) = self.console_mut(id) {
+            c.link.confirm = None;
+        }
         cx.notify();
     }
 
@@ -349,7 +455,6 @@ impl AppView {
         let txn = c.link.txn_state();
         let open_error = c.link.open_error.clone();
         let history_open = c.history_open;
-        let confirm = c.link.confirm.clone();
         let explain_confirm = c.explain_confirm.as_ref().map(|e| e.sql.clone());
         let summary = c.link.last_summary.clone();
         let active = c.link.active;
@@ -365,10 +470,18 @@ impl AppView {
         let _ = window;
 
         let lines = editor.read(cx).value().lines().count().max(1);
+        // Does the statement the Run button would send make changes? Only worth parsing on a
+        // connection that treats changes differently.
+        let guarded = production || read_only;
+        let changes = guarded && self.statements_to_run(id, RunMode::Current, cx).iter().any(|s| classify::classify(s).changes_database());
+        let on_prod = production && !read_only && changes;
         let tb_btn = |this: &Self, key: &'static str, icon: Option<&str>, label: &str, style: GBtn, disabled: bool| {
             this.gbtn((key, id as usize), icon, label, style, disabled)
         };
-        let run = tb_btn(self, "run", Some("play"), "Run", GBtn::Primary, !connected || running).child(
+        let run_label = if on_prod { "Run on production…" } else { "Run" };
+        let run_style = if on_prod { GBtn::Danger } else { GBtn::Primary };
+        let blocked = read_only && changes;
+        let run = tb_btn(self, "run", Some("play"), run_label, run_style, !connected || running || blocked).child(
             div().text_size(px(11.)).opacity(0.8).child(ui::keys("⌘↵")),
         );
         let run = if !connected || running { run } else { run.on_click(cx.listener(move |this, _, window, cx| this.run_console(id, RunMode::Current, window, cx))) };
@@ -430,8 +543,7 @@ impl AppView {
                     })))
             })
             .child(div().flex_1())
-            .when(read_only, |d| d.child(div().text_xs().text_color(p.t3).child("read-only connection")))
-            .when(production, |d| d.child(self.badge("PRODUCTION")))
+            .when(guarded, |d| d.child(self.guard_chip(production, read_only, changes)))
             .child(div().text_color(p.t3).child(format!("{lines} {}", if lines == 1 { "line" } else { "lines" })));
 
         let banner = |msg: String, ok_label: &'static str, ok: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>, no: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>, cx: &mut Context<Self>| {
@@ -451,22 +563,6 @@ impl AppView {
                 .child(self.gbtn(("ban-no", id as usize), None, "Cancel", GBtn::Outline, false).on_click(cx.listener(move |this, _, w, cx| no(this, w, cx))))
         };
 
-        let confirm_banner = confirm.map(|verbs| {
-            let name = self.profile().map(|p| p.name.clone()).unwrap_or_default();
-            let msg = format!("This changes data or structure on the production connection \"{name}\": {}. Run it?", verbs.join(", "));
-            banner(
-                msg,
-                "Run",
-                Box::new(move |this, _, cx| this.confirm_run(id, cx)),
-                Box::new(move |this, _, cx| {
-                    if let Some(c) = this.console_mut(id) {
-                        c.link.confirm = None;
-                    }
-                    cx.notify();
-                }),
-                cx,
-            )
-        });
         let explain_banner = explain_confirm.map(|sql| {
             let line = sql.lines().next().unwrap_or("");
             let first = if line.chars().count() > 60 { format!("{}…", line.chars().take(60).collect::<String>()) } else { line.to_string() };
@@ -621,7 +717,6 @@ impl AppView {
             .flex()
             .flex_col()
             .child(toolbar)
-            .children(confirm_banner)
             .children(explain_banner)
             .child(div().flex_1().min_h_0().child(body))
     }

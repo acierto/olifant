@@ -40,6 +40,8 @@ const ICONS: &[(&str, &str)] = &[
     ("icons/olifant-more.svg", include_str!("../assets/icons/more.svg")),
     ("icons/olifant-export.svg", include_str!("../assets/icons/export.svg")),
     ("icons/olifant-x.svg", include_str!("../assets/icons/x.svg")),
+    ("icons/olifant-shield.svg", include_str!("../assets/icons/shield.svg")),
+    ("icons/olifant-lock.svg", include_str!("../assets/icons/lock.svg")),
 ];
 
 pub struct Assets;
