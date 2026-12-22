@@ -2,7 +2,7 @@ use olifant_app::tree::*;
 use olifant_catalog::*;
 
 fn db(n: &str) -> DatabaseInfo {
-    DatabaseInfo { name: n.into(), owner: "owner".into(), size_bytes: 0, encoding: "UTF8".into(), connections: 0 }
+    DatabaseInfo { name: n.into(), owner: "owner".into(), size_bytes: 0, encoding: "UTF8".into(), connections: 0, created_at: None, last_active: None }
 }
 fn schema(n: &str, system: bool) -> SchemaInfo {
     SchemaInfo { name: n.into(), owner: "o".into(), system }

@@ -8,6 +8,13 @@ pub struct DatabaseInfo {
     pub encoding: String,
     /// Sessions connected to this database right now.
     pub connections: i64,
+    /// Seconds since the epoch. Postgres does not record when a database was made, so this is the
+    /// time of its oldest data file, readable only with the `pg_read_server_files` or `pg_monitor`
+    /// role (not on most managed services).
+    pub created_at: Option<i64>,
+    /// Seconds since the epoch of the latest activity among the sessions the role can see. `None`
+    /// when nobody is connected: Postgres keeps no history of past use.
+    pub last_active: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

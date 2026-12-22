@@ -385,6 +385,7 @@ impl AppView {
                 let p = this.pal;
                 let rows = this.panel_rows();
                 let act_sid = this.session_id();
+                let multi = this.multi.clone();
                 let active = this.active_key().or_else(|| this.connected_selected());
                 let menu_key = match &this.overlay {
                     Some(Overlay::Menu(m)) => Some(m.key.clone()),
@@ -417,6 +418,7 @@ impl AppView {
                             },
                             _ => (None, p.t2),
                         };
+                        let is_db = r.kind == NodeKind::Database;
                         let is_note = r.kind == NodeKind::Note;
                         let is_group = matches!(r.kind, NodeKind::Group(_));
                         let is_server = r.kind == NodeKind::Server;
@@ -456,7 +458,7 @@ impl AppView {
                             .border_1()
                             .border_color(if menu_open { p.accent } else { rgba(0x00000000) })
                             .when(!is_note, |d| d.cursor_pointer())
-                            .when(is_sel, |d| d.bg(p.sel))
+                            .when(is_sel || (act_sid == Some(owner) && r.kind == NodeKind::Database && multi.contains(&r.key)), |d| d.bg(p.sel))
                             .when(hoverable && !is_sel, |d| d.hover(|d| d.bg(p.raised)))
                             .child(
                                 div()
@@ -569,12 +571,22 @@ impl AppView {
                                 if this.rename.is_some() {
                                     return;
                                 }
+                                let m = ev.modifiers();
+                                if is_db && (m.shift || m.secondary(cx)) {
+                                    this.multi_click(&k_click, m.shift, window, cx);
+                                    return;
+                                }
+                                this.multi.clear();
+                                this.multi_anchor = None;
                                 this.click_row(&k_click, window, cx);
                             }))
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                                     this.activate_session(owner, cx);
+                                    if !this.multi.contains(&k_menu) {
+                                        this.multi.clear();
+                                    }
                                     this.open_menu(&k_menu, ev.position, cx);
                                 }),
                             )
@@ -725,6 +737,7 @@ impl AppView {
             }
             Some(Overlay::Rename(_)) => Some(self.render_rename_dialog(cx)),
             Some(Overlay::Drop(_)) => Some(self.render_drop_dialog(cx)),
+            Some(Overlay::DropMany(_)) => Some(self.render_drop_many_dialog(cx)),
             Some(Overlay::Palette(_)) => Some(self.render_palette(cx)),
             Some(Overlay::Connections(_)) => Some(self.render_connections_dialog(window, cx)),
             None => self.render_run_confirm(cx),

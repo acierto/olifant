@@ -839,7 +839,7 @@ fn dirs_home() -> std::path::PathBuf {
 }
 
 /// "just now", "4 min ago", "3 h ago", "2 d ago".
-fn age_text(secs: u64) -> String {
+pub(super) fn age_text(secs: u64) -> String {
     match secs {
         0..=59 => "just now".into(),
         60..=3599 => format!("{} min ago", secs / 60),

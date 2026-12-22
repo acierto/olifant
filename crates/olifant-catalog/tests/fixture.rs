@@ -38,7 +38,13 @@ fn find<'a>(objs: &'a [Object], name: &str) -> &'a Object {
 async fn server_level_lists() {
     for (port, v) in PORTS {
         let c = catalog(port).await;
-        let dbs: Vec<_> = c.databases(false).await.unwrap().iter().map(|d| d.name.clone()).collect();
+        let all = c.databases(false).await.unwrap();
+        // A superuser can read the data directory, so the creation time is known and recent;
+        // our own session is the latest activity.
+        let mine = all.iter().find(|d| d.name == "olifant").unwrap();
+        assert!(mine.created_at.is_some_and(|t| t > 1_700_000_000), "{v}: created_at {:?}", mine.created_at);
+        assert!(mine.last_active.is_some(), "{v}: last_active");
+        let dbs: Vec<_> = all.iter().map(|d| d.name.clone()).collect();
         assert!(dbs.contains(&"olifant".to_string()) && dbs.contains(&"second".to_string()), "{v}: {dbs:?}");
         assert!(!dbs.contains(&"template0".to_string()), "templates are hidden");
         let s = c.server_objects(false).await.unwrap();

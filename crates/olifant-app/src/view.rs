@@ -14,6 +14,7 @@ mod conn_dialog;
 mod dialogs;
 mod menus;
 mod multi;
+mod multi_db;
 mod overview;
 mod table_views;
 mod palette;
@@ -48,6 +49,7 @@ pub(crate) enum Overlay {
     Menu(menus::MenuState),
     Rename(dialogs::RenameState),
     Drop(dialogs::DropState),
+    DropMany(multi_db::DropManyState),
     Palette(palette::PaletteState),
     Connections(Box<conn_dialog::ConnDialog>),
 }
@@ -118,6 +120,10 @@ pub struct AppView {
     ov_w: std::collections::HashMap<(u64, usize), f32>,
     /// Sort the user chose on overview tables: table id, column and direction (true: ascending).
     ov_sort: std::collections::HashMap<u64, (usize, bool)>,
+    /// Databases selected together in the Explorer (keys of the active connection), two or more.
+    multi: Vec<String>,
+    /// Where a shift-click range starts.
+    multi_anchor: Option<String>,
     /// Connections being opened in the background while another stays on screen.
     pending_conns: Vec<(RequestId, Profile, Option<String>)>,
     /// Why the last attempt to connect each saved connection failed.
@@ -223,6 +229,8 @@ impl AppView {
             parked: vec![],
             ov_w: Default::default(),
             ov_sort: Default::default(),
+            multi: vec![],
+            multi_anchor: None,
             pending_conns: vec![],
             conn_errors: Default::default(),
             banner: None,

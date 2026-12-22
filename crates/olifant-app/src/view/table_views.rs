@@ -1,7 +1,7 @@
 //! The Structure and DDL views of a table tab (spec: "Table tab, Structure / DDL").
 
 use super::ddl_tab::ddl_body;
-use super::overview::{TRow, col, sn, st};
+use super::overview::{TRow, col, st};
 use super::table_tab::TableView;
 use super::ui;
 use super::*;

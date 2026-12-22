@@ -73,6 +73,17 @@ fn is_view(k: ObjectKind) -> bool {
     matches!(k, ObjectKind::View | ObjectKind::MaterializedView)
 }
 
+/// `2026-12-18 14:03 UTC`.
+fn when(t: i64) -> String {
+    super::console_tab::format_time(t.max(0) as u64)
+}
+
+/// "4 min ago".
+fn ago(t: i64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    super::console_tab::age_text((now - t).max(0) as u64)
+}
+
 fn age(secs: i64) -> String {
     let (d, h, m) = (secs / 86400, secs % 86400 / 3600, secs % 3600 / 60);
     if d > 0 {
@@ -282,6 +293,9 @@ impl AppView {
     }
 
     fn overview_body(&mut self, key: &str, cx: &mut Context<Self>) -> Option<Div> {
+        if key == super::multi_db::SELECTION_KEY {
+            return Some(self.selection_page(cx));
+        }
         let Screen::Connected(c) = &self.screen else { return None };
         let n = c.tree.find(key)?.clone();
         match n.kind {
@@ -338,10 +352,12 @@ impl AppView {
                     self.name_cell("db", p.c_db, &d.name, (d.name == current).then(|| div().text_color(p.green).text_size(px(12.)).child("connected").into_any_element())),
                     self.text_cell(d.owner.clone(), false, None),
                     self.text_cell(d.encoding.clone(), false, None),
+                    self.text_cell(d.created_at.map(when).unwrap_or_default(), false, None),
+                    self.text_cell(d.last_active.map(ago).unwrap_or_default(), false, None),
                     self.text_cell(d.connections.to_string(), false, None),
                     self.size_cell(d.size_bytes, max),
                 ],
-                sort: vec![st(&d.name), st(&d.owner), st(&d.encoding), sn(d.connections), sn(d.size_bytes)],
+                sort: vec![st(&d.name), st(&d.owner), st(&d.encoding), sn(d.created_at.unwrap_or(-1)), sn(d.last_active.unwrap_or(-1)), sn(d.connections), sn(d.size_bytes)],
             })
             .collect();
         let role_rows: Vec<TRow> = roles
@@ -393,7 +409,7 @@ impl AppView {
             .gap(px(18.))
             .child(self.page_header("server", self.conn_color(), &n.label, "server", true, format!("PostgreSQL {version} · {addr} · signed in as {signed}"), vec![new_console]))
             .child(tiles)
-            .child(self.section("Databases", dbs.len(), vec![col("Name", 0., false), col("Owner", 190., false), col("Encoding", 80., false), col("Connections", 90., true), col("Size", 170., true)], db_rows, "No databases.", cx))
+            .child(self.section("Databases", dbs.len(), vec![col("Name", 0., false), col("Owner", 150., false), col("Encoding", 80., false), col("Created", 160., false), col("Last active", 110., false), col("Connections", 90., true), col("Size", 170., true)], db_rows, "No databases.", cx))
             .child(self.section("Roles", roles.len(), vec![col("Name", 0., false), col("Attributes", 220., false), col("Member of", 200., false)], role_rows, "No roles.", cx))
             .child(self.section("Sessions", sessions.len(), vec![col("PID", 60., false), col("User", 110., false), col("Database", 110., false), col("State", 130., false), col("Last query", 0., false)], session_rows, "No sessions.", cx))
     }
@@ -410,7 +426,14 @@ impl AppView {
         let profile_name = c.profile.name.clone();
         let size = info.as_ref().map(|d| fmt_bytes(d.size_bytes)).unwrap_or_else(|| "–".into());
         let conns = info.as_ref().map(|d| d.connections).unwrap_or(0);
-        let facts = format!("Owner {} · {} · on {}", info.as_ref().map(|d| d.owner.as_str()).unwrap_or("–"), info.as_ref().map(|d| d.encoding.as_str()).unwrap_or("–"), profile_name);
+        let mut facts = format!("Owner {} · {} · on {}", info.as_ref().map(|d| d.owner.as_str()).unwrap_or("–"), info.as_ref().map(|d| d.encoding.as_str()).unwrap_or("–"), profile_name);
+        let (created, active) = info.as_ref().map(|d| (d.created_at, d.last_active)).unwrap_or((None, None));
+        if let Some(t) = created {
+            facts.push_str(&format!(" · created {}", when(t)));
+        }
+        if let Some(t) = active {
+            facts.push_str(&format!(" · last active {}", ago(t)));
+        }
         let new_console = ui::button(&p, "ov-console", Some("term"), "New console", Variant::Outline, false)
             .bg(p.bg)
             .on_click(cx.listener(|this, _, window, cx| this.open_console_tab(None, window, cx)))
@@ -674,5 +697,64 @@ impl AppView {
             page = page.child(div().flex().child(seg));
         }
         page.child(self.section(title, shown.len(), vec![col("Name", 0., false), col("Kind", 130., false), col("Rows", 80., true), col("Size", 170., true), col("Details", 260., false)], rows, "Nothing here.", cx))
+    }
+}
+
+impl AppView {
+    /// The page for databases selected together: their statistics side by side, and the drop.
+    fn selection_page(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = self.pal;
+        let names = self.multi_names();
+        let Screen::Connected(c) = &self.screen else { return div() };
+        let dbs: Vec<olifant_catalog::DatabaseInfo> = names.iter().filter_map(|n| c.databases.iter().find(|d| &d.name == n).cloned()).collect();
+        if dbs.is_empty() {
+            return div().text_color(p.t3).child("Nothing selected. Cmd-click or shift-click databases in the Explorer.");
+        }
+        let n = dbs.len();
+        let total: i64 = dbs.iter().map(|d| d.size_bytes).sum();
+        let max = dbs.iter().map(|d| d.size_bytes).max().unwrap_or(0);
+        let conns: i64 = dbs.iter().map(|d| d.connections).sum();
+        let oldest = dbs.iter().filter_map(|d| d.created_at).min();
+        let newest = dbs.iter().filter_map(|d| d.created_at).max();
+        let dash = || "–".to_string();
+        let tiles = div()
+            .flex()
+            .gap(px(12.))
+            .child(ui::tile(&p, p.c_db, "Selected", &n.to_string(), "databases", None))
+            .child(ui::tile(&p, p.c_schema, "Total size", &fmt_bytes(total), "Including system catalogs", None))
+            .child(ui::tile(&p, p.c_fn, "Connections", &conns.to_string(), "Open on them now", None))
+            .child(ui::tile(&p, p.c_type, "Oldest", &oldest.map(ago).unwrap_or_else(dash), &newest.map(|t| format!("newest {}", ago(t))).unwrap_or_default(), None));
+        let rows: Vec<TRow> = dbs
+            .iter()
+            .map(|d| TRow {
+                key: Some(Tree::db_key(&d.name)),
+                cells: vec![
+                    self.name_cell("db", p.c_db, &d.name, None),
+                    self.text_cell(d.owner.clone(), false, None),
+                    self.text_cell(d.created_at.map(when).unwrap_or_default(), false, None),
+                    self.text_cell(d.last_active.map(ago).unwrap_or_default(), false, None),
+                    self.text_cell(d.connections.to_string(), false, None),
+                    self.size_cell(d.size_bytes, max),
+                ],
+                sort: vec![st(&d.name), st(&d.owner), sn(d.created_at.unwrap_or(-1)), sn(d.last_active.unwrap_or(-1)), sn(d.connections), sn(d.size_bytes)],
+            })
+            .collect();
+        let drop = ui::button(&p, "sel-drop", None, &format!("Drop {n} databases…"), Variant::Danger, false)
+            .on_click(cx.listener(|this, _, window, cx| this.begin_drop_many(window, cx)))
+            .into_any_element();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(self.page_header("db", p.c_db, &format!("{n} databases"), "selected", false, format!("Total {}", fmt_bytes(total)), vec![drop]))
+            .child(tiles)
+            .child(self.section(
+                "Selected databases",
+                n,
+                vec![col("Name", 0., false), col("Owner", 150., false), col("Created", 160., false), col("Last active", 110., false), col("Connections", 90., true), col("Size", 170., true)],
+                rows,
+                "Nothing selected.",
+                cx,
+            ))
     }
 }

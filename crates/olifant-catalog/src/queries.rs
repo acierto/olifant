@@ -18,17 +18,21 @@ pub async fn check_version(c: &Client) -> Result<i32, CatalogError> {
 }
 
 pub async fn databases(c: &Client) -> Result<Vec<DatabaseInfo>, CatalogError> {
-    let rows = c
-        .query(
-            "select d.datname, pg_get_userbyid(d.datdba), pg_database_size(d.datname), pg_encoding_to_char(d.encoding),
-                    (select count(*) from pg_stat_activity a where a.datname = d.datname)
-             from pg_database d where not d.datistemplate and d.datallowconn order by d.datname",
-            &[],
-        )
-        .await?;
+    let base = "select d.datname, pg_get_userbyid(d.datdba), pg_database_size(d.datname), pg_encoding_to_char(d.encoding),
+                    (select count(*) from pg_stat_activity a where a.datname = d.datname),
+                    {created},
+                    (select extract(epoch from max(greatest(a.state_change, a.backend_start)))::bigint from pg_stat_activity a where a.datname = d.datname)
+             from pg_database d where not d.datistemplate and d.datallowconn order by d.datname";
+    // The creation time comes from the database's data directory, which needs extra privileges.
+    // Ask for it, and fall back to leaving it out when the server refuses.
+    let with_created = base.replace("{created}", "extract(epoch from (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification)::bigint");
+    let rows = match c.query(&with_created, &[]).await {
+        Ok(r) => r,
+        Err(_) => c.query(&base.replace("{created}", "null::bigint"), &[]).await?,
+    };
     Ok(rows
         .iter()
-        .map(|r| DatabaseInfo { name: r.get(0), owner: r.get(1), size_bytes: r.get(2), encoding: r.get(3), connections: r.get(4) })
+        .map(|r| DatabaseInfo { name: r.get(0), owner: r.get(1), size_bytes: r.get(2), encoding: r.get(3), connections: r.get(4), created_at: r.get(5), last_active: r.get(6) })
         .collect())
 }
 

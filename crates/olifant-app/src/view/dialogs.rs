@@ -37,6 +37,8 @@ pub(crate) struct AdminJob {
     pub in_use: bool,
     /// For the database in use: the database the window continues on afterwards.
     pub continue_on: Option<String>,
+    /// More databases of a batch drop follow: skip the refresh until the last one.
+    pub batch_more: bool,
 }
 
 impl RenameState {
@@ -195,7 +197,7 @@ impl AppView {
             let via_db = if close.is_some() { current } else { target_db };
             self.handle.run_admin(session, &via_db, &sql, close.as_deref())
         };
-        self.admin_job = Some(AdminJob { request, key, target, new_name, in_use, continue_on });
+        self.admin_job = Some(AdminJob { request, key, target, new_name, in_use, continue_on, batch_more: false });
         cx.notify();
     }
 
@@ -212,6 +214,14 @@ impl AppView {
             return;
         }
         let Some(job) = self.admin_job.take_if(|j| j.request == request) else { return };
+        if matches!(self.overlay, Some(Overlay::DropMany(_))) {
+            let ok = result.clone().map(|_| ());
+            if ok.is_ok() {
+                self.after_admin(job, &sql, *result.as_ref().unwrap_or(&0), window, cx);
+            }
+            self.drop_many_progress(ok, window, cx);
+            return;
+        }
         match result {
             Err(msg) => {
                 match &mut self.overlay {
@@ -263,6 +273,9 @@ impl AppView {
             return;
         }
         self.apply_admin_to_tabs(&job, window, cx);
+        if job.batch_more {
+            return;
+        }
         // Re-read what the change touched.
         let reqs = match &mut self.screen {
             Screen::Connected(c) => {

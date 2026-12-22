@@ -343,6 +343,20 @@ with that connection swapped in for the moment, so consoles keep running in the 
 Opening a connection never closes another; Disconnect closes only the one it is used on. A failed
 attempt leaves a "!" on the connection's line with the full message in a hover card.
 
+## Several databases at once
+
+Cmd/Ctrl-click adds a database row of the Explorer to a selection and shift-click selects the range
+from the last click (`view/multi_db.rs`). Two or more selected databases open one overview tab
+(`selection`) with their size, sessions, creation time and last activity side by side, and the
+right-click menu and the page's button offer one drop for all of them. The drop runs one
+`drop database` statement per database, in order, on the database the window is on (that one is
+left out), with `with (force)` when the box is ticked, and stops at the first error.
+
+Postgres does not record when a database was created or last used. Olifant shows the time of the
+database's `PG_VERSION` file as the creation time (needs `pg_read_server_files` or superuser; empty
+on managed services) and the latest session activity from `pg_stat_activity` as "last active"
+(empty when nobody is connected).
+
 ## Dropping objects
 
 A drop is confirmed with one OK click; nothing is typed (decision of 2026-12-21, overriding the

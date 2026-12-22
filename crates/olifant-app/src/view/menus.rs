@@ -23,6 +23,8 @@ pub(crate) enum Act {
     Copy(String),
     Rename(String),
     Drop(String),
+    DropMany,
+    CopyMany,
     Query(String),
     ShowDdl(String),
     CloseTab(u64),
@@ -167,6 +169,12 @@ impl AppView {
             items.push(it);
         };
         let copy_name = || n.label.clone();
+        if kind == NodeKind::Database && self.multi.len() > 1 && self.multi.iter().any(|k| k == key) {
+            let n = self.multi.len();
+            items.push(item(&format!("Copy {n} names"), Act::CopyMany));
+            danger(format!("Drop {n} databases…"), Act::DropMany, &mut items, None);
+            return Some(MenuState { pos, key: key.into(), name: format!("{n} databases"), kind: "selection".into(), items, hl: Some(0) });
+        }
         match kind {
             NodeKind::Server => {
                 items.push(item("Open overview", Act::Open(key.into())));
@@ -366,6 +374,12 @@ impl AppView {
             }
             Act::Rename(key) => self.begin_rename_dialog(&key, window, cx),
             Act::Drop(key) => self.begin_drop_dialog(&key, window, cx),
+            Act::DropMany => self.begin_drop_many(window, cx),
+            Act::CopyMany => {
+                let names = self.multi_names().join("\n");
+                cx.write_to_clipboard(ClipboardItem::new_string(names));
+                self.set_status(format!("Copied {} names", self.multi.len()));
+            }
             Act::Query(key) => {
                 let sql = self.target_for(&key).map(|t| match t {
                     Target::Relation { schema, name, .. } => {
