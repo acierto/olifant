@@ -487,3 +487,50 @@ impl AppView {
         cx.notify();
     }
 }
+
+impl AppView {
+    /// Remove a saved connection (never the database). An open one is closed first.
+    pub(crate) fn confirm_delete_conn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Overlay::DeleteConn { id, name, .. }) = self.overlay.take() else { return };
+        self.close_profile_connection(&id, cx);
+        match self.store.delete(&id) {
+            Ok(()) => self.set_status(format!("Deleted connection {name}")),
+            Err(e) => self.banner = Some(e.to_string()),
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn render_delete_conn_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.pal;
+        let Some(Overlay::DeleteConn { name, live, .. }) = &self.overlay else { return div().into_any_element() };
+        let (name, live) = (name.clone(), *live);
+        let body = div()
+            .p(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(crate::assets::icon("warn", 18.).text_color(p.red))
+                            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(format!("Delete connection {name}?"))),
+                    )
+                    .child(div().mt(px(4.)).text_color(p.t2).child("This removes the saved connection from Olifant. The database itself is not touched.")),
+            )
+            .when(live, |x| x.child(ui::banner(&p).child(div().child("You are connected to it now. Olifant disconnects first."))))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(ui::button(&p, "dc-cancel", None, "Cancel", Variant::Outline, false).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
+                    .child(ui::button(&p, "dc-ok", None, "Delete connection", Variant::Danger, false).on_click(cx.listener(|this, _, window, cx| this.confirm_delete_conn(window, cx)))),
+            );
+        ui::dialog(&p, 500., body).into_any_element()
+    }
+}

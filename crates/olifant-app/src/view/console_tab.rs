@@ -183,7 +183,7 @@ impl AppView {
     fn guard_chip(&self, production: bool, read_only: bool, changes: bool) -> Div {
         let p = self.pal;
         let (text, strong, icon, fg) = if read_only {
-            if changes { ("Read-only: this statement will not be sent", true, "lock", p.red) } else { ("Read-only", false, "lock", p.t2) }
+            if changes { ("Read-only: this statement will not be sent", true, "lock", p.red) } else { ("Read-only session", false, "lock", p.t2) }
         } else if changes {
             ("Makes changes: asks before it runs", true, "shield", p.red)
         } else {

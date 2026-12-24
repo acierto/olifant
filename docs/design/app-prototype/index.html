@@ -1,0 +1,1864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Olifant app prototype</title>
+<meta name="claude:search" content="A clickable prototype of Olifant, a desktop Postgres client. The left Explorer lists saved connections; a person connects, browses databases, schemas and tables, opens SQL consoles and query plans, and right-clicks for menus. A database GUI mock-up with light and dark modes and sample data.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1A63D6}a:hover{color:#124A9F}
+.app{color-scheme:light;--bg:#FFFFFF;--surface:#F4F6FB;--raised:#E8ECF5;--line:#DCE1EC;--line2:#EBEEF5;--text:#1B1F27;--t2:#545D6C;--t3:#626B7A;--accent:#2563EB;--afg:#FFFFFF;--sel:rgba(37,99,235,.12);--green:#177A3E;--gbg:rgba(23,122,62,.10);--amber:#8A5A00;--abg:rgba(230,160,0,.20);--red:#C4332B;--purple:#7A3EC8;--dim:rgba(20,24,40,.38);--shadow:0 16px 48px rgba(20,24,40,.22);--k-teal:#0E9F6E;--k-blue:#2563EB;--k-violet:#7C3AED;--k-amber:#D97706;--k-red:#DC2626;--c-db:#0891B2;--c-schema:#C76A00;--c-table:#2563EB;--c-view:#7C3AED;--c-fn:#0E9F6E;--c-seq:#EA580C;--c-type:#DB2777;--c-num:#1D4ED8;--c-date:#0F766E}
+.app.dark{color-scheme:dark;--bg:#0E1118;--surface:#141824;--raised:#1E2433;--line:#272E3F;--line2:#1B2130;--text:#E4E7EC;--t2:#A6AEBD;--t3:#8C95A6;--accent:#6AA7FF;--afg:#0E1014;--sel:rgba(106,167,255,.18);--green:#62D08B;--gbg:rgba(98,208,139,.12);--amber:#F2B759;--abg:rgba(242,183,89,.18);--red:#FF8080;--purple:#C59BFF;--dim:rgba(0,0,0,.55);--shadow:0 16px 48px rgba(0,0,0,.55);--k-teal:#34D399;--k-blue:#6AA7FF;--k-violet:#A78BFA;--k-amber:#FBBF24;--k-red:#F87171;--c-db:#4FD1E8;--c-schema:#F2B759;--c-table:#6AA7FF;--c-view:#B794FF;--c-fn:#4ADE9A;--c-seq:#FB923C;--c-type:#F472B6;--c-num:#8AB8FF;--c-date:#5EEAD4}
+.app.cc-teal{--cc:var(--k-teal)}.app.cc-blue{--cc:var(--k-blue)}.app.cc-violet{--cc:var(--k-violet)}.app.cc-amber{--cc:var(--k-amber)}.app.cc-red{--cc:var(--k-red)}
+.sw{flex:none;width:10px;height:10px;border-radius:50%}.sw-teal{background:var(--k-teal)}.sw-blue{background:var(--k-blue)}.sw-violet{background:var(--k-violet)}.sw-amber{background:var(--k-amber)}.sw-red{background:var(--k-red)}
+.app{--k-orange:#EA580C;--k-lime:#65A30D;--k-cyan:#0891B2;--k-indigo:#4F46E5;--k-pink:#DB2777;--k-brown:#92400E;--k-slate:#475569}.app.dark{--k-orange:#FB923C;--k-lime:#A3E635;--k-cyan:#22D3EE;--k-indigo:#818CF8;--k-pink:#F472B6;--k-brown:#D6A26B;--k-slate:#94A3B8}
+.app.cc-orange,.cx-orange{--cc:var(--k-orange)}.sw-orange{background:var(--k-orange)}.app.cc-lime,.cx-lime{--cc:var(--k-lime)}.sw-lime{background:var(--k-lime)}.app.cc-cyan,.cx-cyan{--cc:var(--k-cyan)}.sw-cyan{background:var(--k-cyan)}.app.cc-indigo,.cx-indigo{--cc:var(--k-indigo)}.sw-indigo{background:var(--k-indigo)}.app.cc-pink,.cx-pink{--cc:var(--k-pink)}.sw-pink{background:var(--k-pink)}.app.cc-brown,.cx-brown{--cc:var(--k-brown)}.sw-brown{background:var(--k-brown)}.app.cc-slate,.cx-slate{--cc:var(--k-slate)}.sw-slate{background:var(--k-slate)}
+.app.cc-none{--cc:var(--line)}
+.cx-teal{--cc:var(--k-teal)}.cx-blue{--cc:var(--k-blue)}.cx-violet{--cc:var(--k-violet)}.cx-amber{--cc:var(--k-amber)}.cx-red{--cc:var(--k-red)}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.crow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px 8px 8px;box-shadow:inset 0 -1px 0 var(--line2)}.crow:last-child{box-shadow:none}
+.cmain{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:12px;padding:6px;background:none;border:0;border-radius:8px;text-align:left}.cmain:hover{background:var(--surface)}
+.cav{flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;background:color-mix(in srgb,var(--cc) 16%,var(--bg));color:var(--cc)}.cav .ic{width:18px;height:18px}
+.fbox:focus-within{border-color:var(--accent)}
+.rp{--card:#FFFFFF;--chipbg:#EDF0F6;--cline:#D3D9E6}.app.dark .rp{--card:#1C2234;--chipbg:rgba(255,255,255,.1);--cline:#313A54}
+.b-db>.bdb,.b-cl>.bcl{display:block}
+.flab,.slab{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--t3)}.slab{margin:8px 0 -6px}
+.rp .chip{border-radius:4px}
+.cdlg{--card:var(--bg)}
+.ddw{position:relative}.ddw.open{z-index:8}
+.app .ddt{display:flex;align-items:center;gap:8px;width:100%;height:30px;box-sizing:border-box;padding:0 8px 0 9px;background:var(--bg);border:1px solid var(--line);border-radius:6px;text-align:left;font-size:13px;font-weight:400;color:var(--text)}.app .ddt:hover{border-color:color-mix(in srgb,var(--t3) 70%,var(--line))}.app .ddw.open .ddt{border-color:var(--accent);box-shadow:0 0 0 3px var(--sel)}.ddt .ic{color:var(--t3);transition:transform .12s}.ddw.open .ddt .ic{transform:rotate(180deg)}.app .ddw.ph .ddt{color:var(--t3)}.app .ddt[disabled]{opacity:.55;cursor:not-allowed}
+.ddp{position:absolute;left:0;right:0;top:calc(100% + 4px);display:flex;flex-direction:column;gap:1px;max-height:264px;overflow:auto;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}
+.app .ddo{display:flex;align-items:center;gap:10px;padding:7px 9px;background:none;border:0;border-radius:5px;text-align:left;font-size:13px;font-weight:400;color:var(--text)}.app .ddo:hover,.app .ddo:focus-visible{background:var(--raised)}.app .ddo.on{background:var(--sel);font-weight:500}.ddo .ddc{visibility:hidden;color:var(--accent)}.ddo.on .ddc{visibility:visible}.dds{font-size:12px;font-weight:400;color:var(--t2)}.dds:empty{display:none}
+@media (prefers-reduced-motion:reduce){.ddt .ic{transition:none}}.el{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow2{--card:var(--surface);display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;min-height:50px;padding:6px 8px;background:none;border:0;border-radius:6px;text-align:left}.crow2:hover{--card:var(--raised);background:var(--raised)}.crow2.on,.crow2.on:hover{--card:var(--bg);background:var(--bg);box-shadow:inset 0 0 0 2px var(--accent)}.crow2 .emb{width:30px;height:30px}.crow2.new{min-height:40px;margin-top:6px;border:1px dashed color-mix(in srgb,var(--t3) 65%,transparent);color:var(--t2)}.crow2.new.on{border-color:transparent;color:var(--text)}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--t2);font-size:12px;font-weight:500}.fld .i{width:100%}
+.sec{min-width:0;display:flex;flex-direction:column;gap:10px}.sec>.slab{margin:0}
+.trow{display:flex;align-items:flex-start;gap:9px}.trow input{margin-top:3px}
+.tbox{display:flex;flex-direction:column;gap:8px;padding:11px 14px;background:var(--surface);border:1px solid var(--line);border-radius:6px}.tbox.tb-ok{background:var(--gbg);border-color:color-mix(in srgb,var(--green) 35%,transparent)}.tbox.tb-fail{background:color-mix(in srgb,var(--red) 9%,transparent);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.tstep{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--t2)}.tstep .ic,.tstep .sp,.tstep .wt{display:none}.tstep .ic{width:13px;height:13px}.tstep .wt{width:6px;height:6px;margin:0 3.5px;border-radius:50%;background:var(--t3);opacity:.5}.ts-ok{color:var(--green)}.ts-fail{color:var(--red)}.ts-ok .kok,.ts-fail .kfl,.ts-run .sp,.ts-wait .wt{display:block}
+.emb{flex:none;width:46px;height:46px}.emb .e-ear{fill:var(--cc);fill-opacity:.3}.emb .e-line{fill:none;stroke:var(--cc);stroke-width:13;stroke-linecap:round}.emb .e-ring{fill:var(--card);stroke:var(--cc);stroke-width:13}.emb .e-open{display:none;fill:var(--text)}.emb .e-shut{display:none;fill:none;stroke:var(--t3);stroke-width:4.5;stroke-linecap:round}.st-ok .e-open,.st-none .e-shut{display:block}
+.rp .chip:not(.ok):not(.prod){background:var(--chipbg)}.rp .cav{background:color-mix(in srgb,var(--cc) 18%,var(--card))}.rp .g.ob{background:transparent}.rp .addr{color:var(--t2)}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:6px;background:var(--raised);font-size:11px;font-weight:500;color:var(--t2);white-space:nowrap}.chip.ok{background:var(--gbg);color:var(--green)}.app.is-prod::after{content:"";position:absolute;inset:0;z-index:20;border:2px solid var(--red);pointer-events:none}
+.app.is-prod>header{border-top-color:var(--red)}
+.ptag{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:4px;background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);font-size:11px;font-weight:600;white-space:nowrap}.ptag .ic{width:11px;height:11px}.ptag.ro{background:var(--raised);color:var(--t2)}
+.pcorner{align-self:stretch;display:inline-flex;align-items:center;gap:6px;margin:-3px 0 -3px -12px;padding:0 12px;background:var(--red);color:var(--afg);font-size:11.5px;font-weight:600;white-space:nowrap}.pcorner .ic{width:12px;height:12px}
+.pguard{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:4px;background:color-mix(in srgb,var(--red) 9%,transparent);color:var(--red);font-size:12px;font-weight:500;white-space:nowrap}.pguard .ic{width:12px;height:12px}.pguard.hot{background:color-mix(in srgb,var(--red) 18%,transparent)}.pguard.ro{background:var(--raised);color:var(--t2)}
+.app .g.dng{background:var(--red);border-color:var(--red);color:var(--afg);font-weight:500}.app .g.dng:hover{background:color-mix(in srgb,var(--red) 86%,#000);color:var(--afg)}.app .g.off{opacity:.5;cursor:not-allowed}
+.chip.prod{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}.cdot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.hero{--text:#F2F5FA;--t2:rgba(255,255,255,.72);--t3:rgba(255,255,255,.58);--accent:#6AA7FF;--afg:#0E1014;--red:#FF8080;--k-teal:#34D399;--k-blue:#6AA7FF;--k-violet:#A78BFA;--k-amber:#FBBF24;--k-red:#F87171;--k-orange:#FB923C;--k-lime:#A3E635;--k-cyan:#22D3EE;--k-indigo:#818CF8;--k-pink:#F472B6;--k-brown:#D6A26B;--k-slate:#94A3B8;--c-table:#6AA7FF;--c-view:#B794FF;--c-fn:#4ADE9A;--c-db:#4FD1E8;position:relative;flex:1;min-width:0;min-height:460px;overflow:hidden;color:var(--text);background:radial-gradient(56% 60% at 96% 66%,rgba(74,126,220,.5),transparent 72%),radial-gradient(48% 46% at 0% 100%,rgba(124,58,237,.34),transparent 70%),radial-gradient(40% 34% at 4% 0%,rgba(14,159,110,.17),transparent 70%),linear-gradient(160deg,#141926,#0B0E15)}
+.last{--card:#171D2B;position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:14px 16px;box-sizing:border-box;padding:16px 18px;background:var(--card);border:2px solid var(--accent);border-radius:6px;box-shadow:0 18px 40px -18px rgba(74,126,220,.7)}.last::after{content:"";position:absolute;right:-7px;bottom:-7px;width:8px;height:8px;background:var(--accent);border:2px solid var(--card);border-radius:1px}.last .emb{width:52px;height:52px}
+.app .go{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:38px;min-width:128px;box-sizing:border-box;padding:0 18px;background:var(--accent);border:0;border-radius:6px;color:var(--afg);font-size:14px;font-weight:600;white-space:nowrap}.app .go:hover{background:#8AB8FF}
+.hero-art{position:absolute;inset:0;width:100%;height:100%}
+.hero-in{position:relative;display:flex;flex-direction:column;box-sizing:border-box;min-height:100%;padding:88px 56px 26px}
+.hlab{margin:36px 0 10px;font-size:11px;font-weight:600;letter-spacing:.07em;color:rgba(255,255,255,.58)}
+.hrow{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:10px 14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.11);border-radius:10px;text-align:left;color:inherit}button.hrow:hover{background:rgba(255,255,255,.13)}
+.hero kbd{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:rgba(255,255,255,.82)}
+.g.ob{background:var(--bg)}
+.g.d,.g.d:hover{background:var(--red);color:var(--afg);font-weight:600}.app .g[disabled]{opacity:.45;cursor:not-allowed}.app .rd{color:var(--red)}
+.rw{position:relative}.kb{position:absolute;right:4px;top:2px;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;background:var(--raised);border:0;border-radius:5px;opacity:0}.rw:hover .kb,.kb:focus-visible{opacity:1}.rw:has(.kb):hover .r em{visibility:hidden}.r.mk{box-shadow:inset 0 0 0 1px var(--accent)}
+.menu{position:absolute;display:flex;flex-direction:column;min-width:216px;max-width:300px;padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow)}.menu:focus{outline:none}
+.mhead{--hc:var(--t3);display:flex;align-items:center;gap:10px;height:32px;box-sizing:border-box;margin:-5px -5px 5px;padding:0 14px;background:color-mix(in srgb,var(--hc) 13%,var(--bg));border-radius:8px 8px 0 0}.mhead strong{flex:1;font-weight:600}.mhead .hk{flex:none;font-size:11px;color:var(--t2)}.mhead.k-db{--hc:var(--c-db)}.mhead.k-schema,.mhead.k-key{--hc:var(--c-schema)}.mhead.k-table{--hc:var(--c-table)}.mhead.k-view{--hc:var(--c-view)}.mhead.k-fn{--hc:var(--c-fn)}.mhead.k-seq,.mhead.k-ext{--hc:var(--c-seq)}.mhead.k-type,.mhead.k-user{--hc:var(--c-type)}.mhead.k-server{--hc:var(--cc)}.k-col>.kcl{display:block}.ic.kcl{color:var(--t2)}
+.mi{display:flex;align-items:center;gap:10px;height:28px;padding:0 9px;background:none;border:0;border-radius:6px;text-align:left;white-space:nowrap}.mi .ic{color:var(--t2)}.mi:hover,.mi:focus-visible{background:var(--sel)}.mi:hover .ic,.mi:focus-visible .ic{color:var(--accent)}.app .mi.dng .ic{color:var(--red)}.app .mi[disabled] .ic{color:var(--t3);opacity:.7}.app .mi.dng{color:var(--red)}.app .mi[disabled]{color:var(--t3);cursor:default;background:none}
+.m-over>:nth-child(1),.m-open>:nth-child(2),.m-term>:nth-child(3),.m-refresh>:nth-child(4),.m-edit>:nth-child(5),.m-rename>:nth-child(6),.m-copy>:nth-child(7),.m-code>:nth-child(8),.m-plug>:nth-child(9),.m-unplug>:nth-child(10),.m-trash>:nth-child(11){display:block}.msep{height:1px;margin:4px 6px;background:var(--line2)}
+.tile{flex:1 1 150px;min-width:0;display:flex;flex-direction:column;gap:3px;padding:11px 14px 12px;background:var(--bg);border:1px solid var(--line);border-top:3px solid var(--sc,var(--line));border-radius:10px}.tile b{font-size:20px;font-weight:600}.tile .bar{flex:none;width:100%;margin-top:5px}
+.lnk{display:inline-flex;align-items:center;gap:7px;height:24px;margin-left:-6px;padding:0 6px;background:none;border:0;border-radius:5px;font-weight:500}.lnk:hover{background:var(--raised)}
+.cw{display:flex;align-items:center;gap:10px}.ar .cw{justify-content:flex-end}.bv{flex:none;min-width:62px;text-align:right}
+.card .t tr>:last-child{border-right:0}.card .t tbody tr:last-child>*{border-bottom:0}
+.sp{flex:none;width:11px;height:11px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sp{animation-duration:2.4s}}
+.swb{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;background:none;border:2px solid transparent;border-radius:50%}.swb.on{border-color:var(--text)}.swb .sw{width:14px;height:14px}
+.app button,.app input,.app select{font:inherit;color:inherit}
+.app button{cursor:pointer}
+.app input[type=checkbox]{accent-color:var(--accent);margin:0}
+.ic{width:14px;height:14px;flex:none}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+kbd{font-family:inherit;font-size:11px;color:var(--t3);padding:1px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+.g{display:inline-flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;padding:0 9px;background:none;border:1px solid transparent;border-radius:6px;color:var(--t2);white-space:nowrap}
+.g:hover,.g.on{background:var(--raised);color:var(--text)}
+.g.o{border-color:var(--line);color:var(--text)}
+.g.p,.g.p:hover{background:var(--accent);color:var(--afg);font-weight:600}
+.g.sq{width:28px;padding:0;justify-content:center}
+.seg{display:inline-flex;padding:2px;background:var(--raised);border-radius:7px}
+.seg button{height:24px;padding:0 10px;background:none;border:0;border-radius:5px;color:var(--t2);white-space:nowrap}
+.seg button.on{background:var(--bg);color:var(--accent);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.tbw{display:flex;align-items:center;border-right:1px solid var(--line);color:var(--t2)}
+.tbw.on{background:var(--bg);color:var(--text);box-shadow:inset 0 2px 0 var(--tc,var(--accent))}
+.tbw.k-term,.tbw.k-fn{--tc:var(--c-fn)}.tbw.k-plan,.tbw.k-view{--tc:var(--c-view)}.tbw.k-seq{--tc:var(--c-seq)}.tbw.k-db{--tc:var(--c-db)}.tbw.k-schema{--tc:var(--c-schema)}.tbw.k-server{--tc:var(--cc)}.tbw.k-type{--tc:var(--c-type)}
+.tb{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 4px 0 13px;background:none;border:0;white-space:nowrap}
+.tbx{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-right:6px;padding:0;background:none;border:0;border-radius:4px;color:var(--t3)}
+.tbx:hover{background:var(--raised);color:var(--text)}.tbx .ic{width:11px;height:11px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--amber)}
+.r{display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box;height:26px;padding:0 8px;background:none;border:0;border-radius:5px;text-align:left;color:var(--text);white-space:nowrap}
+.r:hover{background:var(--raised)}.r.on{background:var(--sel)}
+.r .ic{color:var(--t3)}
+.ic.kdb{color:var(--c-db)}.ic.ksc,.ic.kky{color:var(--c-schema)}.ic.ktb{color:var(--c-table)}.ic.kvw,.ic.kpl{color:var(--c-view)}.ic.kfn,.ic.ktm{color:var(--c-fn)}.ic.ksq,.ic.kex{color:var(--c-seq)}.ic.kty,.ic.kus{color:var(--c-type)}.ic.ksv{color:var(--cc)}
+.r em{margin-left:auto;padding-left:8px;font-style:normal;font-size:11px;color:var(--t3)}
+.v{display:none}
+.r.c-d .cd,.r.c-r .cr,.k-db>.kdb,.k-schema>.ksc,.k-table>.ktb,.k-view>.kvw,.k-fn>.kfn,.k-key>.kky,.k-seq>.ksq,.k-type>.kty,.k-term>.ktm,.k-plan>.kpl,.k-server>.ksv,.k-user>.kus,.k-ext>.kex{display:block}
+.r.k-server{font-weight:600}.r.k-server em{font-weight:400}.k-db.up>.ic.kdx,.k-server.up>.ic.ksx{display:block;color:var(--green)}.up>.ic.kdb,.up>.ic.ksv{display:none}.dn>.ic.kdb,.dn>.ic.ksv{color:var(--red)}.r .sw{width:8px;height:8px;border-radius:2px}.r .pro{width:12px;height:12px;color:var(--red)}.r .sp{margin-left:auto;color:var(--accent)}
+.r.c-n .cn{display:block;width:14px;flex:none}
+.r.k-key.c-n .cn{display:none}
+.r.k-group{color:var(--t2)}.r.k-note{color:var(--t3);font-style:italic}
+.r.k-col em,.r.k-key em{font-family:'JetBrains Mono',ui-monospace,monospace}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{height:28px;box-sizing:border-box;padding:0 12px;border-bottom:1px solid var(--line2);border-right:1px solid var(--line2);text-align:left;white-space:nowrap;font-weight:400}
+.t thead th{background:var(--surface);border-bottom-color:var(--line);font-family:Inter,system-ui,sans-serif;font-weight:500}
+.t tbody tr:hover td,.t tbody tr:hover th{background:var(--surface)}
+.t .ar{text-align:right}.t .rn{width:1%;text-align:right;color:var(--t3)}.t .fill{width:99%;border-right:0}
+.ty{margin-left:6px;font-size:11px;font-weight:400;color:var(--t3)}
+.mu{color:var(--t3)}.am{color:var(--amber)}.gr{color:var(--green)}
+.app .y-n{color:var(--c-num)}.app .y-d{color:var(--c-date)}.app .y-t{color:var(--green)}.app .y-o{color:var(--purple)}.app .nu{color:var(--t3);font-style:italic}
+.k{color:var(--accent)}.s{color:var(--green)}.c{color:var(--t3)}.f{color:var(--purple)}.m{color:var(--amber)}
+.l{display:flex;white-space:pre;min-height:22px}.n{flex:none;width:40px;padding-right:14px;text-align:right;color:var(--t3)}
+.ed{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;margin:0;padding:10px 12px 10px 54px;border:0;outline:0;resize:none;background:transparent;color:transparent;caret-color:var(--text);font-size:12.5px;line-height:22px;white-space:pre;overflow:hidden;tab-size:4}
+.ed::placeholder{color:var(--t3)}
+.gd td{padding:0}
+.cb{display:block;width:100%;height:27px;box-sizing:border-box;padding:0 12px;background:none;border:0;text-align:inherit;white-space:nowrap}
+.cb.sel{box-shadow:inset 0 0 0 2px var(--accent)}.cb.chg{background:var(--abg)}
+.ce{display:block;width:100%;min-width:140px;height:27px;box-sizing:border-box;padding:0 11px;border:0;outline:2px solid var(--accent);outline-offset:-2px;background:var(--bg);font-size:12.5px}
+.hb{display:inline-flex;align-items:baseline;height:27px;padding:0;background:none;border:0;font-weight:500}
+.t tr.del .cb{text-decoration:line-through;color:var(--t3)}.t tr.new td{background:var(--gbg)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.bar{flex:1;min-width:50px;height:6px;background:var(--raised);border-radius:3px}.bar div{height:6px;border-radius:3px;background:var(--accent)}.bar div.hot{background:var(--c-seq)}
+.nk{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:2px}
+.i{height:30px;box-sizing:border-box;padding:0 9px;background:var(--bg);border:1px solid var(--line);border-radius:6px;min-width:0;color:var(--text);font-size:13px;font-weight:400}
+.fl{flex:1 1 200px;display:flex;flex-direction:column;gap:5px;color:var(--t2);font-size:12px;font-weight:500}
+.nd{height:22px;padding:0 6px;background:none;border:0;border-radius:4px}
+.nd.on{background:var(--sel);color:var(--accent);font-weight:500}
+.h{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:8px 14px;background:none;border:0;border-bottom:1px solid var(--line2);text-align:left}
+.h:hover{background:var(--surface)}
+.st{display:flex;flex-direction:column;gap:2px;padding:0 18px 0 10px;border-left:3px solid var(--sc,var(--line))}
+.st b{font-size:17px;font-weight:600}.st span{font-size:12px;color:var(--t2)}
+</style>
+<style>.app{height:100vh;min-height:560px!important}
+@media(min-width:900px){.app>div:has(>nav){flex-wrap:nowrap!important;min-height:0}.app nav[aria-label=Explorer],.app main,.app aside{overflow-y:auto}.app nav[aria-label=Explorer]>*{flex-shrink:0}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<template id="app-markup">
+<div class="app {{themeClass}} {{connClass}} {{prodClass}}" style="position: relative; min-height: 900px; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums">
+<svg width="0" height="0" aria-hidden="true" style="position: absolute">
+<symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></symbol>
+<symbol id="i-chev-d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></symbol>
+<symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"></path></symbol>
+<symbol id="i-schema" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></symbol>
+<symbol id="i-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 10h18M9 4v16"></path></symbol>
+<symbol id="i-view" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M16 7l3 3"></path></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></symbol>
+<symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5l13 7.5-13 7.5z"></path></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 5v3h3M4 13a8 8 0 0 0 14.9 3M20 19v-3h-3"></path></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7v6l-4 2v-8z"></path></symbol>
+<symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M13 15h4"></path></symbol>
+<symbol id="i-plan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="12" r="2"></circle><path d="M6 7v10M6 12h10"></path></symbol>
+<symbol id="i-wand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9M13 7l4 4M18 3v3M21 6h-3M7 4v2M6 5h2"></path></symbol>
+<symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h8"></path></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"></path></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.3-7 9.5-4-1.2-7-4.9-7-9.5V6z"></path></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"></path></symbol>
+<symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></symbol>
+<symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"></rect><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></symbol>
+<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-4 4-6 8-6s8 2 8 6"></path></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"></path></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"></path></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 9.6a4.2 4.2 0 0 1-.4 8.4z"></path></symbol>
+<symbol id="i-seq" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L7 20M17 4l-2 16M4 9h16M3 15h16"></path></symbol>
+<symbol id="i-type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4c-2 0-3 1-3 3v2c0 1.5-1 3-2 3 1 0 2 1.5 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1.5 1 3 2 3-1 0-2 1.5-2 3v2c0 2-1 3-3 3"></path></symbol>
+<symbol id="i-col" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16M15 4v16"></path></symbol>
+<symbol id="i-dbon" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"></path><ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" fill="none"></path></symbol>
+<symbol id="i-serveron" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"></rect><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></symbol>
+<symbol id="i-over" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 10h18M7 16v-2M12 16v-3M17 16v-1"></path></symbol>
+<symbol id="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5M14 4h6v6M20 4l-9 9"></path></symbol>
+<symbol id="i-rename" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8M19 18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2M14 3c1.5 0 2 .8 2 2v14c0 1.200-.5 2-2 2M18 3c-1.500 0-2 .8-2 2M18 21c-1.500 0-2-.8-2-2M7 10v4"></path></symbol>
+<symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"></path></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"></path></symbol>
+<symbol id="i-unplug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M8.500 8H18v3a6 6 0 0 1-1 3.300M14.600 16.400A6 6 0 0 1 6 11V8M12 17v4M3 3l18 18"></path></symbol>
+<symbol id="i-fn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20c2 0 3-1 3.5-4l1-8c.5-3 1.5-4 3.5-4M8 11h8"></path></symbol>
+</svg>
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; padding: 6px 12px; background: var(--surface); border-top: 3px solid var(--cc); border-bottom: 1px solid var(--line)">
+<svg width="24" height="24" viewBox="0 0 120 120" role="img" aria-label="Olifant" style="flex: none"><rect x="1.5" y="1.5" width="117" height="117" rx="26" fill="#14171D" stroke="var(--line)" stroke-width="3"></rect><circle cx="86" cy="50" r="22" fill="#6AA7FF"></circle><path d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"></path><circle cx="58" cy="52" r="25" fill="#14171D" stroke="#FFFFFF" stroke-width="13"></circle><circle cx="58" cy="52" r="5.5" fill="#6AA7FF"></circle></svg>
+<sc-if value="{{startShown}}" hint-placeholder-val="{{ true }}"><strong style="font-size: 14px; font-weight: 600">Olifant</strong></sc-if>
+<sc-if value="{{connected}}" hint-placeholder-val="{{ false }}">
+<button class="g o" onClick="{{openConn}}">
+<span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--cc)"></span>
+<span style="font-weight: 500">{{connName}}</span>
+<span class="mu">{{connDb}}</span>
+<sc-if value="{{isProd}}" hint-placeholder-val="{{ false }}"><span class="ptag"><svg class="ic" aria-hidden="true"><use href="#i-shield"></use></svg>Production</span></sc-if>
+<sc-if value="{{isRo}}" hint-placeholder-val="{{ false }}"><span class="ptag ro"><svg class="ic" aria-hidden="true"><use href="#i-lock"></use></svg>Read-only</span></sc-if>
+<svg class="ic" aria-hidden="true"><use href="#i-chev-d"></use></svg>
+</button>
+</sc-if>
+<span style="flex: 1"></span>
+<sc-if value="{{connected}}" hint-placeholder-val="{{ false }}">
+<button class="g o" onClick="{{openPalette}}" style="flex: 0 1 440px; justify-content: flex-start; background: var(--bg); color: var(--t3)">
+<svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg>
+<span>Search tables, columns and commands</span>
+<span style="flex: 1"></span>
+<kbd>⌘K</kbd>
+</button>
+</sc-if>
+<span style="flex: 1"></span>
+<button class="g" onClick="{{toggleTheme}}">
+<sc-if value="{{isLight}}" hint-placeholder-val="{{ true }}"><svg class="ic" aria-hidden="true"><use href="#i-moon"></use></svg></sc-if>
+<sc-if value="{{isDark}}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true"><use href="#i-sun"></use></svg></sc-if>
+<span>{{themeLabel}}</span>
+</button>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<nav aria-label="Explorer" style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 1px; padding: 8px; background: var(--surface); border-right: 1px solid var(--line)">
+<div style="display: flex; align-items: center; gap: 2px; padding: 0 0 6px 6px">
+<span style="font-size: 11px; font-weight: 600; letter-spacing: 0.05em; color: var(--t2)">EXPLORER</span>
+<span style="flex: 1"></span>
+<sc-if value="{{connected}}" hint-placeholder-val="{{ false }}"><button class="g sq" aria-label="Refresh" title="Refresh" onClick="{{refresh}}"><svg class="ic" aria-hidden="true"><use href="#i-refresh"></use></svg></button></sc-if>
+<button class="g sq" aria-label="Manage connections" title="Manage connections" onClick="{{openConn}}"><svg class="ic" aria-hidden="true"><use href="#i-server"></use></svg></button>
+<button class="g sq" aria-label="New connection" title="New connection (⌘N)" onClick="{{startNew}}"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg></button>
+</div>
+<label class="fbox" style="display: flex; align-items: center; gap: 7px; height: 28px; box-sizing: border-box; margin-bottom: 7px; padding: 0 6px 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--t3)">
+<svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg>
+<input type="text" aria-label="Filter connections" value="{{cfilter}}" onChange="{{onCfilter}}" placeholder="Filter connections" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text)">
+<kbd>⌘F</kbd>
+</label>
+<sc-for list="{{tree}}" as="it" hint-placeholder-count="14">
+<div class="rw"><button class="r {{it.cls}}" title="{{it.tip}}" onClick="{{it.click}}" onContextMenu="{{it.ctx}}" style="padding-left: {{it.pad}}px"><svg class="ic v cd" aria-hidden="true"><use href="#i-chev-d"></use></svg><svg class="ic v cr" aria-hidden="true"><use href="#i-chev-r"></use></svg><span class="v cn"></span><svg class="ic v kdb" aria-hidden="true"><use href="#i-db"></use></svg><svg class="ic v kdx" aria-hidden="true"><use href="#i-dbon"></use></svg><svg class="ic v ksc" aria-hidden="true"><use href="#i-schema"></use></svg><svg class="ic v ktb" aria-hidden="true"><use href="#i-table"></use></svg><svg class="ic v kvw" aria-hidden="true"><use href="#i-view"></use></svg><svg class="ic v kfn" aria-hidden="true"><use href="#i-fn"></use></svg><svg class="ic v kky" aria-hidden="true"><use href="#i-key"></use></svg><svg class="ic v ksq" aria-hidden="true"><use href="#i-seq"></use></svg><svg class="ic v kty" aria-hidden="true"><use href="#i-type"></use></svg><svg class="ic v ksv" aria-hidden="true"><use href="#i-server"></use></svg><svg class="ic v ksx" aria-hidden="true"><use href="#i-serveron"></use></svg><svg class="ic v kus" aria-hidden="true"><use href="#i-user"></use></svg><svg class="ic v kex" aria-hidden="true"><use href="#i-ext"></use></svg><span class="el">{{it.label}}</span><sc-if value="{{it.hasDot}}" hint-placeholder-val="{{ false }}"><span class="sw {{it.dot}}" aria-hidden="true"></span></sc-if><sc-if value="{{it.prod}}" hint-placeholder-val="{{ false }}"><svg class="ic pro" role="img" aria-label="Production"><use href="#i-shield"></use></svg></sc-if><sc-if value="{{it.busy}}" hint-placeholder-val="{{ false }}"><span class="sp" role="img" aria-label="Connecting"></span></sc-if><em class="{{it.mcls}}">{{it.meta}}</em></button><sc-if value="{{it.hasMore}}" hint-placeholder-val="{{ false }}"><button class="kb" aria-label="Actions" onClick="{{it.more}}"><svg class="ic" aria-hidden="true"><use href="#i-more"></use></svg></button></sc-if></div>
+</sc-for>
+<sc-if value="{{noConns}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 8px; color: var(--t2)">{{noConnsText}}</p></sc-if>
+</nav>
+<main style="flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column">
+<section aria-label="Home" style="flex: 1; min-width: 0; display: {{startDisplay}}; flex-direction: column">
+<div class="hero">
+<svg class="hero-art" aria-hidden="true" viewBox="0 0 1160 830" preserveAspectRatio="xMaxYMid slice">
+<defs>
+<pattern id="hg" x="640" y="0" width="164" height="28" patternUnits="userSpaceOnUse"><path d="M0 27.5H164M163.5 0V28" fill="none" stroke="#FFFFFF" stroke-opacity="0.09"></path></pattern>
+<radialGradient id="hm" gradientUnits="userSpaceOnUse" cx="1030" cy="150" r="330"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></radialGradient>
+<mask id="hk"><rect width="1160" height="830" fill="url(#hm)"></rect></mask>
+</defs>
+<g mask="url(#hk)">
+<rect width="1160" height="830" fill="url(#hg)"></rect>
+<rect x="804" y="112" width="163.5" height="27.5" fill="#F2B759" fill-opacity="0.2"></rect>
+<rect x="969" y="141" width="162" height="26" fill="none" stroke="#6AA7FF" stroke-width="2"></rect>
+<g font-family="JetBrains Mono, ui-monospace, monospace" font-size="11.5" fill="#FFFFFF">
+<g fill-opacity="0.44"><text x="652" y="103">email</text><text x="816" y="103">full_name</text><text x="980" y="103">created_at</text></g>
+<g fill-opacity="0.26"><text x="652" y="131">ann@example.com</text><text x="816" y="131">Ann Lee</text><text x="980" y="131">2026-12-18 12:14</text><text x="652" y="159">bob@example.com</text><text x="816" y="159">Bob</text><text x="980" y="159">2026-12-18 12:14</text><text x="652" y="187">chen@example.com</text><text x="816" y="187">Chen Wei</text><text x="980" y="187">2026-12-18 13:02</text><text x="652" y="215">dara@example.org</text><text x="816" y="215">Dara Okafor</text><text x="980" y="215">2026-12-18 15:40</text><text x="652" y="243">emil@example.com</text><text x="816" y="243">Emil Larsen</text><text x="980" y="243">2026-12-19 08:05</text></g>
+</g>
+</g>
+<g transform="translate(560 270) scale(6.6)">
+<circle cx="86" cy="50" r="22" fill="#6AA7FF" fill-opacity="0.2"></circle>
+<circle cx="58" cy="52" r="25" fill="#0F1219" fill-opacity="0.6"></circle>
+<g opacity="0.1"><path d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"></path><circle cx="58" cy="52" r="25" fill="none" stroke="#FFFFFF" stroke-width="13"></circle></g>
+<circle cx="58" cy="52" r="5.5" fill="#6AA7FF" fill-opacity="0.6"></circle>
+</g>
+</svg>
+<div class="hero-in">
+<h1 style="margin: 0; max-width: 480px; font-size: 38px; line-height: 1.14; font-weight: 600; letter-spacing: -0.02em">The Postgres client that <span style="color: #8AB8FF">never forgets.</span></h1>
+<p style="margin: 14px 0 0; max-width: 430px; font-size: 14px; line-height: 1.5; color: var(--t2)">{{heroSub}}</p>
+<div style="margin-top: 30px; max-width: 500px">
+<sc-if value="{{hasLast}}" hint-placeholder-val="{{ true }}">
+<div class="last {{lastCx}}">
+<svg class="emb {{lastSt}}" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle><path class="e-shut" d="M50 52 Q58 58 66 52"></path></svg>
+<span style="flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 12px; color: var(--t2)">{{lastWhen}}</span>
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0"><strong class="el" style="font-size: 17px; font-weight: 600">{{lastName}}</strong><sc-if value="{{lastProd}}" hint-placeholder-val="{{ false }}"><span class="ptag"><svg class="ic" aria-hidden="true"><use href="#i-shield"></use></svg>Production</span></sc-if></span>
+<span class="mono el" style="font-size: 12px; color: var(--t2)">{{lastSub}}</span>
+</span>
+<button class="go" onClick="{{lastGo}}"><sc-if value="{{lastBusy}}" hint-placeholder-val="{{ false }}"><span class="sp" aria-hidden="true"></span></sc-if>{{lastBtn}}<sc-if value="{{lastIdle}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; opacity: 0.8">↵</span></sc-if></button>
+</div>
+</sc-if>
+<sc-if value="{{firstRun}}" hint-placeholder-val="{{ false }}">
+<button class="go" onClick="{{startNew}}"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>New connection</button>
+</sc-if>
+<sc-if value="{{hasMoreConns}}" hint-placeholder-val="{{ true }}"><p style="margin: 14px 0 0; color: var(--t2)">{{moreConns}}</p></sc-if>
+</div>
+<sc-if value="{{hasRecents}}" hint-placeholder-val="{{ true }}">
+<h2 class="hlab">JUMP BACK IN</h2>
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 500px">
+<sc-for list="{{recents}}" as="rc" hint-placeholder-count="3">
+<button class="hrow {{rc.k}}" onClick="{{rc.open}}"><svg class="ic v ktm" aria-hidden="true"><use href="#i-term"></use></svg><svg class="ic v kpl" aria-hidden="true"><use href="#i-plan"></use></svg><svg class="ic v ktb" aria-hidden="true"><use href="#i-table"></use></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span class="mono" style="font-size: 12.5px">{{rc.label}}</span><span style="font-size: 12px; color: rgba(255,255,255,0.62)">{{rc.sub}}</span></span><svg class="ic" aria-hidden="true" style="color: rgba(255,255,255,0.5)"><use href="#i-chev-r"></use></svg></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{noRecents}}" hint-placeholder-val="{{ false }}">
+<h2 class="hlab">WHAT MAKES IT DIFFERENT</h2>
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 500px">
+<div class="hrow"><svg class="ic" aria-hidden="true" style="color: var(--c-fn)"><use href="#i-check"></use></svg><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">You see the statement first</span><span style="font-size: 12px; color: rgba(255,255,255,0.62)">Edits, renames and drops show their SQL before they run.</span></span></div>
+<div class="hrow"><svg class="ic" aria-hidden="true" style="color: var(--c-view)"><use href="#i-plan"></use></svg><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Plans in plain language</span><span style="font-size: 12px; color: rgba(255,255,255,0.62)">One finding and a fix, not a wall of warnings.</span></span></div>
+<div class="hrow"><svg class="ic" aria-hidden="true" style="color: var(--c-db)"><use href="#i-cloud"></use></svg><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Cloud SQL without a proxy</span><span style="font-size: 12px; color: rgba(255,255,255,0.62)">Sign in with gcloud and connect.</span></span></div>
+</div>
+</sc-if>
+<div style="margin-top: auto; padding-top: 28px; display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--t2)">
+<sc-if value="{{hasLast}}" hint-placeholder-val="{{ true }}"><span><kbd>↵</kbd> Reconnect</span></sc-if>
+<span><kbd>⌘N</kbd> New connection</span>
+<span><kbd>⌘F</kbd> Filter connections</span>
+</div>
+</div>
+</div>
+<footer style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; min-height: 26px; box-sizing: border-box; padding: 3px 12px; background: var(--surface); border-top: 1px solid var(--line); color: var(--t2); font-size: 12px">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: var(--t3)"></span>Not connected</span>
+<span style="flex: 1"></span>
+<span class="mu">{{startCount}}</span>
+</footer>
+</section>
+<div style="flex: 1; min-width: 0; display: {{wsDisplay}}; flex-direction: column">
+<div style="display: flex; align-items: stretch; min-height: 34px; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none">
+<sc-for list="{{tabs}}" as="tb" hint-placeholder-count="3">
+<div class="tbw {{tb.cls}}"><button class="tb {{tb.k}}" onClick="{{tb.pick}}"><svg class="ic v ktm" aria-hidden="true"><use href="#i-term"></use></svg><svg class="ic v kpl" aria-hidden="true"><use href="#i-plan"></use></svg><svg class="ic v ksv" aria-hidden="true"><use href="#i-server"></use></svg><svg class="ic v ksx" aria-hidden="true"><use href="#i-serveron"></use></svg><svg class="ic v kdb" aria-hidden="true"><use href="#i-db"></use></svg><svg class="ic v kdx" aria-hidden="true"><use href="#i-dbon"></use></svg><svg class="ic v ksc" aria-hidden="true"><use href="#i-schema"></use></svg><svg class="ic v ktb" aria-hidden="true"><use href="#i-table"></use></svg><svg class="ic v kvw" aria-hidden="true"><use href="#i-view"></use></svg><svg class="ic v kfn" aria-hidden="true"><use href="#i-fn"></use></svg><svg class="ic v ksq" aria-hidden="true"><use href="#i-seq"></use></svg><svg class="ic v kty" aria-hidden="true"><use href="#i-type"></use></svg><span>{{tb.label}}</span><sc-if value="{{tb.dot}}" hint-placeholder-val="{{ false }}"><span class="dot" aria-label="Unsaved changes"></span></sc-if></button><button class="tbx" aria-label="Close tab" onClick="{{tb.close}}"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
+</sc-for>
+<button class="g sq" aria-label="New console" onClick="{{newConsole}}" style="align-self: center; margin-left: 4px"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg></button>
+</div>
+<sc-if value="{{isNone}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 72px 16px; color: var(--t2)">
+<strong style="font-size: 14px; font-weight: 600; color: var(--text)">Nothing open</strong>
+<span>Pick a table in the Explorer, or start a console.</span>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px">
+<button class="g p" onClick="{{newConsole}}"><svg class="ic" aria-hidden="true"><use href="#i-term"></use></svg>New console</button>
+<button class="g o" onClick="{{openPalette}}"><svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg>Search</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{isConsole}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--line)">
+<button class="g {{runCls}}" aria-disabled="{{runOff}}" onClick="{{run}}"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg>{{runLabel}}<span style="font-size: 11px; font-weight: 500; opacity: 0.85">⌘↵</span></button>
+<button class="g" onClick="{{goPlan}}"><svg class="ic" aria-hidden="true" style="color: var(--c-view)"><use href="#i-plan"></use></svg>Explain</button>
+<button class="g" onClick="{{format}}"><svg class="ic" aria-hidden="true" style="color: var(--c-type)"><use href="#i-wand"></use></svg>Format</button>
+<span aria-hidden="true" style="width: 1px; height: 18px; margin: 0 6px; background: var(--line)"></span>
+<div class="seg">
+<button class="{{autoOn}}" aria-pressed="{{isAuto}}" onClick="{{setAuto}}">Auto-commit</button>
+<button class="{{manualOn}}" aria-pressed="{{isManual}}" onClick="{{setManual}}">Manual</button>
+</div>
+<sc-if value="{{inTx}}" hint-placeholder-val="{{ false }}">
+<span class="pill" style="margin-left: 6px; background: var(--abg); color: var(--amber)">Transaction open</span>
+<button class="g o" onClick="{{commit}}"><svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>Commit</button>
+<button class="g" onClick="{{rollback}}">Roll back</button>
+</sc-if>
+<span style="flex: 1"></span>
+<sc-if value="{{hasGuard}}" hint-placeholder-val="{{ false }}"><span class="pguard {{guardCls}}"><svg class="ic" aria-hidden="true"><use href="#i-shield"></use></svg>{{guardText}}</span></sc-if>
+<span class="mu">{{edInfo}}</span>
+</div>
+<div class="mono" style="position: relative; min-height: {{edH}}px; box-sizing: border-box; font-size: 12.5px; line-height: 22px; overflow: hidden; border-bottom: 1px solid var(--line)">
+<div aria-hidden="true" style="padding: 10px 0">
+<sc-for list="{{edLines}}" as="ln" hint-placeholder-count="7">
+<div class="l"><span class="n">{{ln.n}}</span><span><sc-for list="{{ln.toks}}" as="tk" hint-placeholder-count="4"><span class="{{tk.c}}">{{tk.t}}</span></sc-for></span></div>
+</sc-for>
+</div>
+<textarea class="ed mono" aria-label="SQL editor" value="{{sql}}" onChange="{{onSql}}" spellCheck="{{ false }}" wrap="off" placeholder="Type SQL here, for example: select * from sales.customers"></textarea>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--line)">
+<button class="g {{resOn}}" onClick="{{showRes}}">Result</button>
+<button class="g {{msgOn}}" onClick="{{showMsg}}">Messages</button>
+<button class="g {{histOn}}" onClick="{{showHist}}"><svg class="ic" aria-hidden="true"><use href="#i-clock"></use></svg>History</button>
+<span style="flex: 1"></span>
+<span class="mu" style="margin-right: 8px">{{rowsLabel}}</span>
+<button class="g sq" aria-label="Copy result" onClick="{{copyRes}}"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg></button>
+<button class="g sq" aria-label="Export result" onClick="{{exportRes}}"><svg class="ic" aria-hidden="true"><use href="#i-down"></use></svg></button>
+</div>
+<sc-if value="{{gridShown}}" hint-placeholder-val="{{ true }}">
+<div style="overflow-x: auto">
+<x-table class="t mono" style="width: 100%; font-size: 12.5px">
+<x-thead>
+<x-tr><x-th scope="col" class="rn"><br></x-th><sc-for list="{{resCols}}" as="c" hint-placeholder-count="3"><x-th scope="col" class="{{c.cls}}">{{c.n}}<span class="ty mono {{c.f}}">{{c.t}}</span></x-th></sc-for><x-th scope="col" class="fill"><br></x-th></x-tr>
+</x-thead>
+<x-tbody>
+<sc-for list="{{resRows}}" as="rw" hint-placeholder-count="8">
+<x-tr><x-th scope="row" class="rn">{{rw.n}}</x-th><sc-for list="{{rw.cells}}" as="cl" hint-placeholder-count="3"><x-td class="{{cl.cls}}">{{cl.v}}<span class="mu">{{cl.frac}}</span></x-td></sc-for><x-td class="fill"><br></x-td></x-tr>
+</sc-for>
+</x-tbody>
+</x-table>
+</div>
+</sc-if>
+<sc-if value="{{resEmptyShown}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 16px; color: var(--t2)">
+<svg aria-hidden="true" style="width: 28px; height: 28px; color: var(--c-fn)"><use href="#i-term"></use></svg>
+<strong style="font-size: 14px; font-weight: 600; color: var(--text)">{{resEmpty}}</strong>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 18px">
+<span><kbd>⌘↵</kbd> Run statement</span>
+<span><kbd>⌘E</kbd> Explain</span>
+<span><kbd>⌘K</kbd> Search</span>
+<span><kbd>⌘T</kbd> New console</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{msgShown}}" hint-placeholder-val="{{ false }}">
+<pre class="mono" style="margin: 0; padding: 12px 14px; font-size: 12.5px; line-height: 21px; color: var(--t2); white-space: pre-wrap">{{msgText}}</pre>
+</sc-if>
+<sc-if value="{{histShown}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{history}}" as="hi" hint-placeholder-count="5">
+<button class="h" onClick="{{hi.pick}}">
+<span aria-hidden="true" style="flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green)"></span>
+<span class="mono" style="flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{hi.sql}}</span>
+<span class="mu" style="flex: none; font-size: 12px">{{hi.meta}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</sc-if>
+<sc-if value="{{isObj}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; padding: 5px 10px; border-bottom: 1px solid var(--line)">
+<sc-if value="{{hasData}}" hint-placeholder-val="{{ true }}">
+<div class="seg">
+<button class="{{dataOn}}" onClick="{{showData}}">Data</button>
+<button class="{{structOn}}" onClick="{{showStruct}}">Structure</button>
+<button class="{{ddlOn}}" onClick="{{showDdl}}">DDL</button>
+</div>
+</sc-if>
+<sc-if value="{{dataShown}}" hint-placeholder-val="{{ true }}">
+<label style="flex: 1 1 150px; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; box-sizing: border-box; margin-left: 6px; padding: 0 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--t3)">
+<svg class="ic" aria-hidden="true"><use href="#i-filter"></use></svg>
+<input class="mono" type="text" aria-label="Filter rows" value="{{fdraft}}" onChange="{{onFilter}}" onKeyDown="{{filterKey}}" placeholder="Filter: text, or column = value, then Enter" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 12.5px; color: var(--text)">
+<sc-if value="{{hasFilter}}" hint-placeholder-val="{{ false }}"><button class="tbx" aria-label="Clear filter" onClick="{{clearFilter}}" style="margin: 0"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button></sc-if>
+<kbd>↵</kbd>
+</label>
+<sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+<button class="g sq" aria-label="Add row" onClick="{{addRow}}"><svg class="ic" aria-hidden="true" style="color: var(--c-fn)"><use href="#i-plus"></use></svg></button>
+<button class="g sq" aria-label="Delete selected row" onClick="{{delRow}}"><svg class="ic" aria-hidden="true" style="color: var(--red)"><use href="#i-trash"></use></svg></button>
+<button class="g" onClick="{{setNull}}">Set NULL</button>
+</sc-if>
+<sc-if value="{{isPending}}" hint-placeholder-val="{{ true }}">
+<span class="pill" style="margin-left: 6px; background: var(--abg); color: var(--amber)">{{pendingLabel}}</span>
+<button class="g" onClick="{{revert}}">Revert</button>
+<button class="g p" onClick="{{openReview}}">Review and submit</button>
+</sc-if>
+</sc-if>
+<sc-if value="{{ddlShown}}" hint-placeholder-val="{{ false }}">
+<span style="flex: 1"></span>
+<button class="g" onClick="{{copyDdl}}"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg>Copy</button>
+<button class="g o" onClick="{{ddlToConsole}}"><svg class="ic" aria-hidden="true"><use href="#i-term"></use></svg>Open in console</button>
+</sc-if>
+</div>
+<sc-if value="{{dataShown}}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{readOnly}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 7px 14px; background: var(--surface); border-bottom: 1px solid var(--line); color: var(--t2)">{{readOnlyText}}</div>
+</sc-if>
+<sc-if value="{{review}}" hint-placeholder-val="{{ false }}">
+<section aria-label="Review changes" style="display: flex; flex-wrap: wrap; gap: 20px; padding: 14px 16px; background: var(--surface); border-bottom: 1px solid var(--line)">
+<div style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600">{{reviewTitle}}</h2>
+<div class="mono" style="padding: 10px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; line-height: 21px; overflow-x: auto">
+<sc-for list="{{reviewLines}}" as="ln" hint-placeholder-count="4">
+<div class="l" style="min-height: 21px"><span><sc-for list="{{ln.toks}}" as="tk" hint-placeholder-count="4"><span class="{{tk.c}}">{{tk.t}}</span></sc-for></span></div>
+</sc-for>
+</div>
+</div>
+<div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; color: var(--t2)">Runs in one transaction. If a row changed since you loaded it, nothing is saved.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<button class="g {{submitCls}}" onClick="{{submit}}"><svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>{{submitLabel}}</button>
+<button class="g o" onClick="{{closeReview}}">Keep editing</button>
+</div>
+</div>
+</section>
+</sc-if>
+<div style="overflow-x: auto">
+<x-table class="t gd mono" style="width: 100%; font-size: 12.5px">
+<x-thead>
+<x-tr><x-th scope="col" class="rn"><br></x-th><sc-for list="{{objCols}}" as="c" hint-placeholder-count="4"><x-th scope="col" class="{{c.cls}}"><button class="hb" onClick="{{c.sort}}">{{c.n}}<span class="ty mono {{c.f}}">{{c.t}}</span><span class="am">{{c.arrow}}</span></button></x-th></sc-for><x-th scope="col" class="fill"><br></x-th></x-tr>
+</x-thead>
+<x-tbody>
+<sc-for list="{{objRows}}" as="rw" hint-placeholder-count="8">
+<x-tr class="{{rw.cls}}"><x-th scope="row" class="rn">{{rw.n}}</x-th><sc-for list="{{rw.cells}}" as="cl" hint-placeholder-count="4"><x-td class="{{cl.td}}"><sc-if value="{{cl.editing}}" hint-placeholder-val="{{ false }}"><input class="ce mono" type="text" aria-label="Edit cell" defaultValue="{{cl.val}}" onKeyDown="{{cl.key}}" onBlur="{{cl.blur}}" autoFocus="{{ true }}"></sc-if><sc-if value="{{cl.shown}}" hint-placeholder-val="{{ true }}"><button class="cb {{cl.cls}}" onClick="{{cl.click}}">{{cl.v}}<span class="mu">{{cl.frac}}</span></button></sc-if></x-td></sc-for><x-td class="fill"><br></x-td></x-tr>
+</sc-for>
+</x-tbody>
+</x-table>
+</div>
+<sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 44px 16px; color: var(--t2)">
+<strong style="font-size: 14px; font-weight: 600; color: var(--text)">{{noRowsTitle}}</strong>
+<span>{{noRowsText}}</span>
+</div>
+</sc-if>
+<sc-if value="{{editHint}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 10px 14px; color: var(--t3); font-size: 12px">Click a cell to select it. Click it again to edit, Enter to keep the change, Esc to cancel.</p>
+</sc-if>
+</sc-if>
+<sc-if value="{{structShown}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 18px; padding: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<svg aria-hidden="true" style="width: 18px; height: 18px; color: var(--c-table)"><use href="#i-table"></use></svg>
+<h1 class="mono" style="margin: 0; font-size: 16px; font-weight: 500">{{objFull}}</h1>
+<span class="pill" style="background: var(--raised); color: var(--t2)">{{objKind}}</span>
+<span class="mu">{{objComment}}</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<section style="flex: 3 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: var(--t2)">{{colsTitle}}</h2>
+<div style="overflow-x: auto">
+<x-table class="t mono" style="width: 100%; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px">
+<x-thead>
+<x-tr><x-th scope="col" style="width: 30%">Name</x-th><x-th scope="col" style="width: 24%">Type</x-th><x-th scope="col" style="width: 30%">Default</x-th><x-th scope="col" style="width: 16%; border-right: 0">Key</x-th></x-tr>
+</x-thead>
+<x-tbody>
+<sc-for list="{{structCols}}" as="c" hint-placeholder-count="4">
+<x-tr><x-th scope="row">{{c.n}}</x-th><x-td class="{{c.f}}">{{c.t}}</x-td><x-td class="mu">{{c.def}}</x-td><x-td class="am" style="border-right: 0">{{c.key}}</x-td></x-tr>
+</sc-for>
+</x-tbody>
+</x-table>
+</div>
+</section>
+<section style="flex: 2 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: var(--t2)">{{idxTitle}}</h2>
+<sc-if value="{{hasIdx}}" hint-placeholder-val="{{ true }}">
+<div style="overflow-x: auto">
+<x-table class="t mono" style="width: 100%; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px">
+<x-thead>
+<x-tr><x-th scope="col" style="width: 52%">Name</x-th><x-th scope="col" style="width: 24%">Columns</x-th><x-th scope="col" style="width: 24%; border-right: 0">Kind</x-th></x-tr>
+</x-thead>
+<x-tbody>
+<sc-for list="{{structIdx}}" as="x" hint-placeholder-count="2">
+<x-tr><x-th scope="row">{{x.n}}</x-th><x-td>{{x.c}}</x-td><x-td class="mu" style="border-right: 0">{{x.k}}</x-td></x-tr>
+</sc-for>
+</x-tbody>
+</x-table>
+</div>
+</sc-if>
+<sc-if value="{{noIdx}}" hint-placeholder-val="{{ false }}">
+<span class="mu">No indexes.</span>
+</sc-if>
+<sc-if value="{{hasChk}}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 10px 0 0; font-size: 12px; font-weight: 600; color: var(--t2)">Checks</h2>
+<div style="overflow-x: auto">
+<x-table class="t mono" style="width: 100%; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px">
+<x-thead>
+<x-tr><x-th scope="col" style="width: 36%">Name</x-th><x-th scope="col" style="width: 64%; border-right: 0">Rule</x-th></x-tr>
+</x-thead>
+<x-tbody>
+<sc-for list="{{structChk}}" as="x" hint-placeholder-count="1">
+<x-tr><x-th scope="row">{{x.n}}</x-th><x-td style="border-right: 0">{{x.r}}</x-td></x-tr>
+</sc-for>
+</x-tbody>
+</x-table>
+</div>
+</sc-if>
+</section>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ddlShown}}" hint-placeholder-val="{{ false }}">
+<div class="mono" style="padding: 10px 0; font-size: 12.5px; line-height: 22px; overflow-x: auto">
+<sc-for list="{{ddlLines}}" as="ln" hint-placeholder-count="8">
+<div class="l"><span class="n">{{ln.n}}</span><span><sc-for list="{{ln.toks}}" as="tk" hint-placeholder-count="4"><span class="{{tk.c}}">{{tk.t}}</span></sc-for></span></div>
+</sc-for>
+</div>
+</sc-if>
+</sc-if>
+<sc-if value="{{isPlan}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line)">
+<div class="st" style="--sc: var(--c-table)"><b>0.293 ms</b><span>Execution</span></div>
+<div class="st" style="--sc: var(--c-view)"><b>0.271 ms</b><span>Planning</span></div>
+<div class="st" style="--sc: var(--c-fn)"><b>6</b><span>Nodes</span></div>
+<sc-if value="{{notAnalyzed}}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1 1 380px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: var(--abg); border-radius: 8px; color: var(--amber)">
+<svg class="ic" aria-hidden="true"><use href="#i-warn"></use></svg>
+<span style="flex: 1 1 240px; color: var(--text)">The planner expected hundreds of rows on every step and got 8 or fewer. These tables have probably never been analyzed.</span>
+<button class="g o" onClick="{{analyze}}" style="background: var(--bg)">Run ANALYZE</button>
+</div>
+</sc-if>
+<sc-if value="{{analyzed}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1 1 380px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--gbg); border-radius: 8px; color: var(--green)">
+<svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>
+<span style="color: var(--text)">Statistics are up to date. Estimates now match the rows returned.</span>
+</div>
+</sc-if>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--line)">
+<div class="seg">
+<button class="{{treeOn}}" onClick="{{showTree}}">Tree</button>
+<button class="{{textOn}}" onClick="{{showText}}">Text</button>
+</div>
+<span style="flex: 1"></span>
+<button class="g" onClick="{{copyPlan}}"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg>Copy</button>
+<button class="g" onClick="{{goC1}}"><svg class="ic" aria-hidden="true"><use href="#i-term"></use></svg>Open SQL</button>
+</div>
+<sc-if value="{{planText}}" hint-placeholder-val="{{ false }}">
+<pre class="mono" style="margin: 0; padding: 12px 16px; font-size: 12.5px; line-height: 21px; overflow-x: auto">Sort  (actual time=0.286..0.287 rows=8 loops=1)
+  Sort Key: c.id
+  -&gt;  HashAggregate  (actual time=0.214..0.219 rows=8 loops=1)
+        Group Key: c.id
+        -&gt;  Hash Right Join  (actual time=0.190..0.198 rows=10 loops=1)
+              Hash Cond: (o.customer_id = c.id)
+              -&gt;  Seq Scan on user_orders o  (actual time=0.004..0.007 rows=6 loops=1)
+              -&gt;  Hash  (actual time=0.030..0.032 rows=8 loops=1)
+                    -&gt;  Seq Scan on customers c  (actual time=0.011..0.023 rows=8 loops=1)
+Planning Time: 0.271 ms
+Execution Time: 0.293 ms</pre>
+</sc-if>
+<sc-if value="{{planTree}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<section aria-label="Plan tree" style="flex: 999 1 560px; min-width: 0; overflow-x: auto">
+<x-table class="t mono" style="width: 100%; font-size: 12.5px">
+<x-thead>
+<x-tr>
+<x-th scope="col" style="width: 40%">Node</x-th>
+<x-th scope="col" style="width: 13%; text-align: right">Self time</x-th>
+<x-th scope="col" style="width: 23%">Share of run</x-th>
+<x-th scope="col" style="width: 11%; text-align: right">Rows</x-th>
+<x-th scope="col" style="width: 13%; text-align: right; border-right: 0">Estimated</x-th>
+</x-tr>
+</x-thead>
+<x-tbody>
+<x-tr><x-th scope="row"><button class="nd {{n0}}" onClick="{{pick0}}"><span class="nk" aria-hidden="true" style="background: var(--c-table)"></span>Sort</button></x-th><x-td style="text-align: right">0.067 ms</x-td><x-td><div style="display: flex; align-items: center; gap: 8px"><div class="bar"><div class="hot" style="width: 38%"></div></div><span>38%</span></div></x-td><x-td style="text-align: right">8</x-td><x-td style="text-align: right; border-right: 0"><span class="{{estCls}}">{{e0}}</span></x-td></x-tr>
+<x-tr><x-th scope="row"><span class="mu" style="white-space: pre">└ </span><button class="nd {{n1}}" onClick="{{pick1}}"><span class="nk" aria-hidden="true" style="background: var(--c-table)"></span>Aggregate</button></x-th><x-td style="text-align: right">0.016 ms</x-td><x-td><div style="display: flex; align-items: center; gap: 8px"><div class="bar"><div style="width: 9%"></div></div><span>9%</span></div></x-td><x-td style="text-align: right">8</x-td><x-td style="text-align: right; border-right: 0"><span class="{{estCls}}">{{e1}}</span></x-td></x-tr>
+<x-tr><x-th scope="row"><span class="mu" style="white-space: pre">  └ </span><button class="nd {{n2}}" onClick="{{pick2}}"><span class="nk" aria-hidden="true" style="background: var(--c-view)"></span>Hash Join</button></x-th><x-td style="text-align: right">0.055 ms</x-td><x-td><div style="display: flex; align-items: center; gap: 8px"><div class="bar"><div class="hot" style="width: 31%"></div></div><span>31%</span></div></x-td><x-td style="text-align: right">10</x-td><x-td style="text-align: right; border-right: 0"><span class="{{estCls}}">{{e2}}</span></x-td></x-tr>
+<x-tr><x-th scope="row"><span class="mu" style="white-space: pre">    ├ </span><button class="nd {{n3}}" onClick="{{pick3}}"><span class="nk" aria-hidden="true" style="background: var(--c-fn)"></span>Seq Scan on user_orders o</button></x-th><x-td style="text-align: right">0.007 ms</x-td><x-td><div style="display: flex; align-items: center; gap: 8px"><div class="bar"><div style="width: 4%"></div></div><span>4%</span></div></x-td><x-td style="text-align: right">6</x-td><x-td style="text-align: right; border-right: 0"><span class="{{estCls}}">{{e3}}</span></x-td></x-tr>
+<x-tr><x-th scope="row"><span class="mu" style="white-space: pre">    └ </span><button class="nd {{n4}}" onClick="{{pick4}}"><span class="nk" aria-hidden="true" style="background: var(--c-schema)"></span>Hash</button></x-th><x-td style="text-align: right">0.009 ms</x-td><x-td><div style="display: flex; align-items: center; gap: 8px"><div class="bar"><div style="width: 5%"></div></div><span>5%</span></div></x-td><x-td style="text-align: right">8</x-td><x-td style="text-align: right; border-right: 0"><span class="{{estCls}}">{{e4}}</span></x-td></x-tr>
+<x-tr><x-th scope="row"><span class="mu" style="white-space: pre">      └ </span><button class="nd {{n5}}" onClick="{{pick5}}"><span class="nk" aria-hidden="true" style="background: var(--c-fn)"></span>Seq Scan on customers c</button></x-th><x-td style="text-align: right">0.023 ms</x-td><x-td><div style="display: flex; align-items: center; gap: 8px"><div class="bar"><div style="width: 13%"></div></div><span>13%</span></div></x-td><x-td style="text-align: right">8</x-td><x-td style="text-align: right; border-right: 0"><span class="{{estCls}}">{{e5}}</span></x-td></x-tr>
+</x-tbody>
+</x-table>
+</section>
+<aside aria-label="Node details" style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--surface); border-left: 1px solid var(--line)">
+<h2 class="mono" style="margin: 0 0 2px; font-size: 13px; font-weight: 500">{{nodeName}}</h2>
+<sc-for list="{{nodeProps}}" as="p" hint-placeholder-count="4">
+<div style="display: flex; gap: 12px"><span style="flex: none; width: 104px; color: var(--t2)">{{p.k}}</span><span class="mono" style="min-width: 0; font-size: 12px; overflow-wrap: anywhere">{{p.v}}</span></div>
+</sc-for>
+</aside>
+</div>
+</sc-if>
+</sc-if>
+<sc-if value="{{isOv}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 18px 20px 28px; background: var(--surface)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<span class="cav {{ovK}}" aria-hidden="true" style="--cc: {{ovCc}}"><svg class="ic v ksv"><use href="#i-server"></use></svg><svg class="ic v kdb"><use href="#i-db"></use></svg><svg class="ic v ksc"><use href="#i-schema"></use></svg></span>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><h1 style="margin: 0; font-size: 18px; font-weight: 600">{{ovTitle}}</h1><span class="pill" style="background: var(--raised); color: var(--t2)">{{ovKind}}</span><span class="gr" style="font-size: 12px">{{ovState}}</span></div>
+<span style="color: var(--t2)">{{ovSub}}</span>
+</div>
+<sc-for list="{{ovActions}}" as="ac" hint-placeholder-count="1"><button class="g {{ac.cls}}" onClick="{{ac.click}}">{{ac.label}}</button></sc-for>
+</div>
+<sc-if value="{{ovBanner}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: var(--sel); border-radius: 8px">
+<svg class="ic" aria-hidden="true" style="color: var(--accent)"><use href="#i-db"></use></svg>
+<span style="flex: 1 1 260px">{{ovBannerText}}</span>
+<button class="g p" onClick="{{ovBannerDo}}">Connect</button>
+</div>
+</sc-if>
+<sc-if value="{{ovHasTiles}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<sc-for list="{{ovTiles}}" as="tl" hint-placeholder-count="4">
+<div class="tile" style="--sc: {{tl.color}}"><span style="font-size: 12px; color: var(--t2)">{{tl.label}}</span><b>{{tl.value}}</b><span class="mu" style="font-size: 12px">{{tl.sub}}</span><sc-if value="{{tl.bar}}" hint-placeholder-val="{{ false }}"><div class="bar"><div style="width: {{tl.pct}}%"></div></div></sc-if></div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ovHasFilters}}" hint-placeholder-val="{{ false }}">
+<div class="seg" style="align-self: flex-start"><sc-for list="{{ovFilters}}" as="fl" hint-placeholder-count="3"><button class="{{fl.on}}" onClick="{{fl.pick}}">{{fl.label}}</button></sc-for></div>
+</sc-if>
+<sc-for list="{{ovSections}}" as="sec" hint-placeholder-count="2">
+<section style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: var(--t2)">{{sec.title}} · {{sec.count}}</h2>
+<div class="card" style="overflow-x: auto">
+<x-table class="t mono" style="width: 100%; font-size: 12.5px">
+<x-thead>
+<x-tr><sc-for list="{{sec.cols}}" as="c" hint-placeholder-count="4"><x-th scope="col" class="{{c.cls}}" style="width: {{c.w}}">{{c.n}}</x-th></sc-for></x-tr>
+</x-thead>
+<x-tbody>
+<sc-for list="{{sec.rows}}" as="rw" hint-placeholder-count="3">
+<x-tr onContextMenu="{{rw.ctx}}"><x-th scope="row"><button class="lnk {{rw.k}}" onClick="{{rw.click}}"><svg class="ic v kdb" aria-hidden="true"><use href="#i-db"></use></svg><svg class="ic v kdx" aria-hidden="true"><use href="#i-dbon"></use></svg><svg class="ic v ksc" aria-hidden="true"><use href="#i-schema"></use></svg><svg class="ic v ktb" aria-hidden="true"><use href="#i-table"></use></svg><svg class="ic v kvw" aria-hidden="true"><use href="#i-view"></use></svg><svg class="ic v kfn" aria-hidden="true"><use href="#i-fn"></use></svg><svg class="ic v ksq" aria-hidden="true"><use href="#i-seq"></use></svg><svg class="ic v kty" aria-hidden="true"><use href="#i-type"></use></svg><svg class="ic v kus" aria-hidden="true"><use href="#i-user"></use></svg><svg class="ic v kex" aria-hidden="true"><use href="#i-ext"></use></svg><span>{{rw.name}}</span></button><span class="gr" style="margin-left: 8px; font-family: Inter, system-ui, sans-serif; font-size: 11px">{{rw.meta}}</span></x-th><sc-for list="{{rw.cells}}" as="cl" hint-placeholder-count="3"><x-td class="{{cl.cls}}"><div class="cw"><span class="{{cl.vc}}">{{cl.v}}</span><sc-if value="{{cl.bar}}" hint-placeholder-val="{{ false }}"><div class="bar" style="flex: 0 1 90px"><div style="width: {{cl.pct}}%"></div></div></sc-if></div></x-td></sc-for></x-tr>
+</sc-for>
+</x-tbody>
+</x-table>
+</div>
+</section>
+</sc-for>
+<sc-if value="{{ovEmpty}}" hint-placeholder-val="{{ false }}">
+<div class="card" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 16px; text-align: center">
+<svg aria-hidden="true" style="width: 28px; height: 28px; color: var(--c-schema)"><use href="#i-schema"></use></svg>
+<strong style="font-size: 14px; font-weight: 600">{{ovEmptyTitle}}</strong>
+<span style="color: var(--t2)">Create a table, or run your migration in a console.</span>
+<button class="g o" onClick="{{ovEmptyDo}}">Create a table</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+<footer style="margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; min-height: 26px; box-sizing: border-box; padding: 3px 12px; background: color-mix(in srgb, var(--cc) 14%, var(--surface)); border-top: 1px solid var(--line); color: var(--t2); font-size: 12px">
+<sc-if value="{{isProd}}" hint-placeholder-val="{{ false }}"><span class="pcorner"><svg class="ic" aria-hidden="true"><use href="#i-shield"></use></svg>Production</span></sc-if>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: var(--cc)"></span>{{connVer}}</span>
+<span class="mu">{{connHost}}</span>
+<span>{{note}}</span>
+<span style="flex: 1"></span>
+<span>{{rightInfo}}</span>
+<span class="{{txCls}}">{{txLabel}}</span>
+</footer>
+</div>
+</main>
+</div>
+<sc-if value="{{pask}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 7; display: flex; justify-content: center; align-items: flex-start; padding: 110px 16px; background: var(--dim)">
+<div class="dlg" role="alertdialog" aria-label="Run on production" onKeyDown="{{paskKey}}" style="width: 100%; max-width: 520px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow)">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg class="emb st-ok" viewBox="18 14 96 96" aria-hidden="true" style="width: 38px; height: 38px; --card: var(--bg)"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle></svg>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><strong style="font-size: 15px; font-weight: 600">Run this on production?</strong><span class="el" style="color: var(--t2)">{{connName}} · {{connDb}}</span></div>
+<span class="ptag"><svg class="ic" aria-hidden="true"><use href="#i-shield"></use></svg>Production</span>
+</div>
+<div class="mono" style="max-height: 190px; overflow: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; line-height: 20px; white-space: pre-wrap">{{paskSql}}</div>
+<span style="color: var(--t2)">{{paskNote}}</span>
+<div style="display: flex; justify-content: flex-end; gap: 6px"><button class="g" onClick="{{paskNo}}">Cancel</button><button class="g dng" onClick="{{paskYes}}"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg>Run on production</button></div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{palette}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: 72px 16px; background: var(--dim)">
+<div role="dialog" aria-label="Search" style="width: 100%; max-width: 580px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden">
+<label style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--t3)">
+<svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg>
+<input type="text" aria-label="Search" value="{{q}}" onChange="{{onQ}}" autoFocus="{{ true }}" placeholder="Search tables, columns and commands" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 14px; color: var(--text)">
+<button class="g sq" aria-label="Close search" onClick="{{closePalette}}"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+</label>
+<sc-if value="{{hasPalObjs}}" hint-placeholder-val="{{ true }}">
+<div style="padding: 8px 14px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; color: var(--t2)">OBJECTS</div>
+<sc-for list="{{palObjs}}" as="po" hint-placeholder-count="4">
+<button class="h {{po.k}}" onClick="{{po.pick}}"><svg class="ic v ktb" aria-hidden="true"><use href="#i-table"></use></svg><svg class="ic v kvw" aria-hidden="true"><use href="#i-view"></use></svg><svg class="ic v kfn" aria-hidden="true"><use href="#i-fn"></use></svg><svg class="ic v ksq" aria-hidden="true"><use href="#i-seq"></use></svg><svg class="ic v kty" aria-hidden="true"><use href="#i-type"></use></svg><span class="mono" style="flex: 1">{{po.label}}</span><span class="mu">{{po.sub}}</span></button>
+</sc-for>
+</sc-if>
+<sc-if value="{{hasPalCmds}}" hint-placeholder-val="{{ true }}">
+<div style="padding: 10px 14px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; color: var(--t2)">COMMANDS</div>
+<sc-for list="{{palCmds}}" as="pc" hint-placeholder-count="4">
+<button class="h" onClick="{{pc.run}}"><svg class="ic" aria-hidden="true" style="color: var(--accent)"><use href="#i-chev-r"></use></svg><span style="flex: 1">{{pc.label}}</span><kbd>{{pc.key}}</kbd></button>
+</sc-for>
+</sc-if>
+<sc-if value="{{palNone}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 18px 14px; color: var(--t2)">Nothing matches that search.</p>
+</sc-if>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{conn}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px; background: var(--dim)">
+<sc-if value="{{ddOpen}}" hint-placeholder-val="{{ false }}"><div onClick="{{closeDd}}" style="position: absolute; inset: 0; z-index: 7"></div></sc-if>
+<form class="rp cdlg" aria-label="Connections" style="width: 100%; max-width: 960px; display: flex; flex-wrap: wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow)">
+<div style="flex: 1 1 250px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 16px 10px; background: var(--surface); border-right: 1px solid var(--line); border-radius: 9px 0 0 9px">
+<div style="display: flex; align-items: baseline; gap: 8px; padding: 0 8px 8px"><h1 style="margin: 0; font-size: 14px; font-weight: 600">Connections</h1><span class="mu" style="font-size: 12px">{{connCount}}</span></div>
+<sc-for list="{{connList}}" as="cn" hint-placeholder-count="2">
+<button type="button" class="crow2 {{cn.cls}} {{cn.cx}}" onClick="{{cn.pick}}"><svg class="emb {{cn.st}}" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle><path class="e-shut" d="M50 52 Q58 58 66 52"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span class="el" style="font-weight: 500">{{cn.name}}</span><span class="el mono mu" style="font-size: 11px">{{cn.sub}}</span></span><sc-if value="{{cn.con}}" hint-placeholder-val="{{ false }}"><span class="chip ok" style="flex: none"><span class="cdot" aria-hidden="true"></span>connected</span></sc-if></button>
+</sc-for>
+<button type="button" class="crow2 new {{c2}}" onClick="{{pickNew}}"><svg class="ic" aria-hidden="true" style="width: 16px; height: 16px; margin: 0 7px"><use href="#i-plus"></use></svg><span style="flex: 1">New connection</span><kbd>⌘N</kbd></button>
+</div>
+<div style="flex: 999 1 500px; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; flex-direction: column; gap: 20px; padding: 20px 22px">
+<div class="{{formCx}}" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 16px">
+<svg class="emb {{embSt}}" style="width: 56px; height: 56px" viewBox="18 14 96 96" aria-hidden="true"><circle class="e-ear" cx="86" cy="50" r="22"></circle><path class="e-line" d="M37 66 C30 80 33 97 47 98 C57 98 60 89 53 86"></path><circle class="e-ring" cx="58" cy="52" r="25"></circle><circle class="e-open" cx="58" cy="52" r="6.5"></circle><path class="e-shut" d="M50 52 Q58 58 66 52"></path></svg>
+<label class="fld" style="flex: 1 1 220px"><span style="display: flex; align-items: center; gap: 8px"><span>{{connKicker}}</span><span class="chip">{{typeChip}}</span></span><input class="i" type="text" value="{{fName}}" onChange="{{onName}}" placeholder="Name, for example: staging" style="height: 36px; font-size: 15px; font-weight: 600"></label>
+<div class="fld"><span>Color</span><div style="display: grid; grid-template-columns: repeat(6, 26px); gap: 2px"><sc-for list="{{swatches}}" as="sw" hint-placeholder-count="5"><button type="button" class="swb {{sw.on}}" aria-label="{{sw.name}}" aria-pressed="{{sw.sel}}" onClick="{{sw.pick}}"><span class="sw {{sw.cls}}"></span></button></sc-for></div></div>
+</div>
+<sc-if value="{{isNewConn}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><span class="slab" style="margin: 0">Type</span><div class="seg"><button type="button" class="{{directOn}}" aria-pressed="{{isDirect}}" onClick="{{setDirect}}">Direct</button><button type="button" class="{{cloudOn}}" aria-pressed="{{isCloud}}" onClick="{{setCloud}}">Google Cloud SQL</button></div></div>
+</sc-if>
+<sc-if value="{{isDirect}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 20px 28px">
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Server</h3>
+<sc-if value="{{isNewConn}}" hint-placeholder-val="{{ false }}">
+<label class="fld">Paste a connection URL<input class="i mono" type="text" value="{{fUrl}}" onChange="{{onUrl}}" spellCheck="{{ false }}" placeholder="postgres://user@host:5432/database" style="font-size: 12.5px"></label>
+<sc-if value="{{hasUrlHint}}" hint-placeholder-val="{{ false }}"><span class="{{urlHintCls}}" style="margin-top: -4px; font-size: 12px">{{urlHint}}</span></sc-if>
+</sc-if>
+<div style="display: flex; gap: 10px"><label class="fld" style="flex: 3 1 120px">Host<input class="i" type="text" value="{{fHost}}" onChange="{{onHost}}" spellCheck="{{ false }}" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label> <label class="fld" style="flex: 1 1 64px">Port<input class="i" type="text" value="{{fPort}}" onChange="{{onPort}}" spellCheck="{{ false }}" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label></div>
+<label class="fld">Database<input class="i" type="text" value="{{fDb}}" onChange="{{onDb}}" spellCheck="{{ false }}" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+</section>
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Sign-in</h3>
+<label class="fld">User<input class="i" type="text" value="{{fUser}}" onChange="{{onUser}}" spellCheck="{{ false }}" placeholder="Database user" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+<label class="fld">Password<span style="display: flex; gap: 6px"><input class="i" type="{{pwType}}" placeholder="{{pwPh}}" autoComplete="off" style="flex: 1"><button type="button" class="g o sq" aria-label="{{pwLabel}}" aria-pressed="{{pwShown}}" onClick="{{togglePw}}" style="height: 30px; width: 30px"><svg class="ic" aria-hidden="true"><use href="#i-view"></use></svg></button></span></label>
+<label style="display: flex; align-items: center; gap: 8px; color: var(--text)"><input type="checkbox" defaultChecked="{{ true }}">Save password in keychain</label>
+</section>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px 28px">
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Encryption</h3>
+<div class="fld"><span>SSL mode</span>
+<div class="ddw {{ddSsl.cls}}" onKeyDown="{{ddSsl.key}}">
+<button type="button" class="ddt" aria-label="SSL mode" aria-haspopup="listbox" aria-expanded="{{ddSsl.isOpen}}" disabled="{{ddSsl.off}}" onClick="{{ddSsl.toggle}}"><span class="el" style="flex: 1">{{ddSsl.label}}</span><svg class="ic" aria-hidden="true"><use href="#i-chev-d"></use></svg></button>
+<sc-if value="{{ddSsl.isOpen}}" hint-placeholder-val="{{ false }}">
+<div class="ddp" role="listbox" aria-label="SSL mode">
+<sc-for list="{{ddSsl.opts}}" as="op" hint-placeholder-count="3"><button type="button" class="ddo {{op.on}}" role="option" aria-selected="{{op.sel}}" onClick="{{op.pick}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span class="el">{{op.label}}</span><span class="dds">{{op.sub}}</span></span><svg class="ic ddc" aria-hidden="true"><use href="#i-check"></use></svg></button></sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<span style="margin-top: -4px; font-size: 12px; color: var(--t2)">{{sslHelp}}</span>
+<div>
+<button type="button" class="g" onClick="{{toggleCerts}}" style="margin-left: -9px"><sc-if value="{{certs}}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true"><use href="#i-chev-d"></use></svg></sc-if><sc-if value="{{certsShut}}" hint-placeholder-val="{{ true }}"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"></use></svg></sc-if>Certificates</button>
+<sc-if value="{{certs}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 8px">
+<label class="fld">Root certificate<input class="i" type="text" placeholder="Choose a PEM file"></label>
+<label class="fld">Client certificate<input class="i" type="text" placeholder="Choose a PEM file"></label>
+<label class="fld">Client key<input class="i" type="text" placeholder="Choose a PEM file"></label>
+</div>
+</sc-if>
+</div>
+</section>
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Safety</h3>
+<label class="trow"><input type="checkbox" checked="{{fRo}}" onChange="{{togRo}}"><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Read-only</span><span style="font-size: 12px; color: var(--t2)">Opens every session read-only. Editing data and changing schema are switched off.</span></span></label>
+<label class="trow"><input type="checkbox" checked="{{fProd}}" onChange="{{togProd}}"><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Production</span><span style="font-size: 12px; color: var(--t2)">Marks the window as production and asks before any statement that changes data.</span></span></label>
+</section>
+</div>
+</sc-if>
+<sc-if value="{{isCloud}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 20px 28px">
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Google account</h3>
+<div class="seg" style="align-self: flex-start"><button type="button" class="{{adcOn}}" aria-pressed="{{isAdc}}" onClick="{{setAdc}}">gcloud sign-in</button><button type="button" class="{{keyOn}}" aria-pressed="{{isKey}}" onClick="{{setKey}}">Service-account key</button></div>
+<sc-if value="{{isAdc}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: var(--gbg); border-radius: 6px"><svg class="ic" aria-hidden="true" style="color: var(--green)"><use href="#i-check"></use></svg><span style="flex: 1 1 150px; min-width: 0">Signed in to gcloud as <span class="mono" style="font-size: 12.5px">dev@example.com</span></span><button type="button" class="g" onClick="{{noop}}" style="height: 24px">Switch</button></div>
+</sc-if>
+<sc-if value="{{isKey}}" hint-placeholder-val="{{ false }}">
+<label class="fld">Key file<span style="display: flex; gap: 6px"><input class="i" type="text" value="{{fKey}}" onChange="{{onKey}}" spellCheck="{{ false }}" placeholder="/path/to/key.json" style="flex: 1; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"><button type="button" class="g o" onClick="{{browseKey}}" style="height: 30px">Browse…</button></span></label>
+<span style="font-size: 12px; color: var(--t2)">Olifant saves the path to this file, never the key inside it.</span>
+</sc-if>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px"><h3 class="slab" style="margin: 0">Instance</h3><button type="button" class="g" onClick="{{togManual}}" style="height: 22px; padding: 0 6px; font-size: 12px; color: var(--accent)">{{manualLabel}}</button></div>
+<sc-if value="{{isListed}}" hint-placeholder-val="{{ true }}">
+<div class="fld"><span>Project</span>
+<div class="ddw {{ddProj.cls}}" onKeyDown="{{ddProj.key}}">
+<button type="button" class="ddt" aria-label="Project" aria-haspopup="listbox" aria-expanded="{{ddProj.isOpen}}" disabled="{{ddProj.off}}" onClick="{{ddProj.toggle}}"><span class="el" style="flex: 1">{{ddProj.label}}</span><svg class="ic" aria-hidden="true"><use href="#i-chev-d"></use></svg></button>
+<sc-if value="{{ddProj.isOpen}}" hint-placeholder-val="{{ false }}">
+<div class="ddp" role="listbox" aria-label="Project">
+<sc-for list="{{ddProj.opts}}" as="op" hint-placeholder-count="3"><button type="button" class="ddo {{op.on}}" role="option" aria-selected="{{op.sel}}" onClick="{{op.pick}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span class="el">{{op.label}}</span><span class="dds">{{op.sub}}</span></span><svg class="ic ddc" aria-hidden="true"><use href="#i-check"></use></svg></button></sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<div class="fld"><span>Instance</span>
+<div class="ddw {{ddInst.cls}}" onKeyDown="{{ddInst.key}}">
+<button type="button" class="ddt" aria-label="Instance" aria-haspopup="listbox" aria-expanded="{{ddInst.isOpen}}" disabled="{{ddInst.off}}" onClick="{{ddInst.toggle}}"><span class="el" style="flex: 1">{{ddInst.label}}</span><svg class="ic" aria-hidden="true"><use href="#i-chev-d"></use></svg></button>
+<sc-if value="{{ddInst.isOpen}}" hint-placeholder-val="{{ false }}">
+<div class="ddp" role="listbox" aria-label="Instance">
+<sc-for list="{{ddInst.opts}}" as="op" hint-placeholder-count="3"><button type="button" class="ddo {{op.on}}" role="option" aria-selected="{{op.sel}}" onClick="{{op.pick}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span class="el">{{op.label}}</span><span class="dds">{{op.sub}}</span></span><svg class="ic ddc" aria-hidden="true"><use href="#i-check"></use></svg></button></sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<sc-if value="{{hasInstMeta}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip mono">{{instRegion}}</span><span class="chip">{{instVer}}</span></div></sc-if>
+</sc-if>
+<sc-if value="{{isManual}}" hint-placeholder-val="{{ false }}">
+<label class="fld">Project<input class="i" type="text" value="{{fProject}}" onChange="{{onProject}}" spellCheck="{{ false }}" placeholder="my-project-id" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+<div style="display: flex; gap: 10px"><label class="fld" style="flex: 1.2 1 0">Instance<input class="i" type="text" value="{{fInstance}}" onChange="{{onInstance}}" spellCheck="{{ false }}" placeholder="instance-name" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label><label class="fld" style="flex: 1 1 0">Region<input class="i" type="text" value="{{fRegion}}" onChange="{{onRegion}}" spellCheck="{{ false }}" placeholder="europe-west4" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label></div>
+<span style="font-size: 12px; color: var(--t2)">For accounts that are not allowed to list projects or instances.</span>
+</sc-if>
+</section>
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Sign-in</h3>
+<label class="fld">Database<input class="i" type="text" value="{{fDb}}" onChange="{{onDb}}" spellCheck="{{ false }}" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+<div class="fld"><span>Log in with</span><div class="seg" style="align-self: flex-start"><button type="button" class="{{iamOn}}" aria-pressed="{{isIam}}" onClick="{{setIam}}">Google account (IAM)</button><button type="button" class="{{dbuOn}}" aria-pressed="{{isDbUser}}" onClick="{{setDbu}}">Database user</button></div></div>
+<sc-if value="{{isIam}}" hint-placeholder-val="{{ true }}">
+<label class="fld">Database user<input class="i" type="text" value="{{fIamUser}}" onChange="{{onIamUser}}" spellCheck="{{ false }}" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+<span style="font-size: 12px; color: var(--t2)">{{iamHelp}}</span>
+</sc-if>
+<sc-if value="{{isDbUser}}" hint-placeholder-val="{{ false }}">
+<label class="fld">User<input class="i" type="text" value="{{fUser}}" onChange="{{onUser}}" spellCheck="{{ false }}" placeholder="Database user" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+<label class="fld">Password<span style="display: flex; gap: 6px"><input class="i" type="{{pwType}}" placeholder="{{pwPh}}" autoComplete="off" style="flex: 1"><button type="button" class="g o sq" aria-label="{{pwLabel}}" aria-pressed="{{pwShown}}" onClick="{{togglePw}}" style="height: 30px; width: 30px"><svg class="ic" aria-hidden="true"><use href="#i-view"></use></svg></button></span></label>
+<label style="display: flex; align-items: center; gap: 8px; color: var(--text)"><input type="checkbox" defaultChecked="{{ true }}">Save password in keychain</label>
+</sc-if>
+<h3 class="slab" style="margin-top: 8px">Network path</h3>
+<div class="fld"><span>Reach the instance over</span>
+<div class="ddw {{ddNet.cls}}" onKeyDown="{{ddNet.key}}">
+<button type="button" class="ddt" aria-label="Network path" aria-haspopup="listbox" aria-expanded="{{ddNet.isOpen}}" disabled="{{ddNet.off}}" onClick="{{ddNet.toggle}}"><span class="el" style="flex: 1">{{ddNet.label}}</span><svg class="ic" aria-hidden="true"><use href="#i-chev-d"></use></svg></button>
+<sc-if value="{{ddNet.isOpen}}" hint-placeholder-val="{{ false }}">
+<div class="ddp" role="listbox" aria-label="Network path">
+<sc-for list="{{ddNet.opts}}" as="op" hint-placeholder-count="3"><button type="button" class="ddo {{op.on}}" role="option" aria-selected="{{op.sel}}" onClick="{{op.pick}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span class="el">{{op.label}}</span><span class="dds">{{op.sub}}</span></span><svg class="ic ddc" aria-hidden="true"><use href="#i-check"></use></svg></button></sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<span style="font-size: 12px; color: var(--t2)">{{netHelp}}</span>
+</section>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px 28px">
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">How it connects</h3>
+<span style="color: var(--t2)">Encrypted with a short-lived certificate on every path, with no proxy to run. Your account needs the Cloud SQL Client role, and Cloud SQL Instance User for IAM login.</span>
+</section>
+<section class="sec" style="flex: 1 1 260px">
+<h3 class="slab">Safety</h3>
+<label class="trow"><input type="checkbox" checked="{{fRo}}" onChange="{{togRo}}"><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Read-only</span><span style="font-size: 12px; color: var(--t2)">Opens every session read-only. Editing data and changing schema are switched off.</span></span></label>
+<label class="trow"><input type="checkbox" checked="{{fProd}}" onChange="{{togProd}}"><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Production</span><span style="font-size: 12px; color: var(--t2)">Marks the window as production and asks before any statement that changes data.</span></span></label>
+</section>
+</div>
+</sc-if>
+<sc-if value="{{tShown}}" hint-placeholder-val="{{ false }}">
+<div class="tbox {{tCls}}" role="status">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px">
+<sc-for list="{{tSteps}}" as="ts" hint-placeholder-count="4"><span class="tstep {{ts.cls}}"><svg class="ic kok" aria-hidden="true"><use href="#i-check"></use></svg><svg class="ic kfl" aria-hidden="true"><use href="#i-x"></use></svg><span class="sp" aria-hidden="true"></span><span class="wt" aria-hidden="true"></span>{{ts.label}}</span></sc-for>
+</div>
+<span>{{tMsg}}</span>
+</div>
+</sc-if>
+</div>
+<div style="margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 22px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 9px 0">
+<sc-if value="{{canDisc}}" hint-placeholder-val="{{ false }}"><button type="button" class="g" onClick="{{disconnect}}" style="margin-left: -9px">Disconnect</button></sc-if>
+<sc-if value="{{dirty}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--amber)"><span class="dot" aria-hidden="true"></span>Unsaved changes</span></sc-if>
+<span style="flex: 1"></span>
+<button type="button" class="g o" disabled="{{testOff}}" onClick="{{test}}">Test connection</button>
+<button type="button" class="g" onClick="{{closeConn}}">Cancel</button>
+<button type="button" class="g o" onClick="{{saveOnly}}">Save</button>
+<button type="button" class="g p" onClick="{{saveConn}}">Connect</button>
+</div>
+</div>
+</form>
+</div>
+</sc-if>
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+<div onClick="{{closeMenu}}" onContextMenu="{{closeMenuCtx}}" style="position: absolute; inset: 0; z-index: 5">
+<div class="menu" role="menu" tabIndex="-1" aria-label="{{menuTitle}}" onKeyDown="{{menuKey}}" style="left: {{menuX}}px; top: {{menuY}}px">
+<div class="mhead {{menuHk}}"><svg class="ic v kdb" aria-hidden="true"><use href="#i-db"></use></svg><svg class="ic v kdx" aria-hidden="true"><use href="#i-dbon"></use></svg><svg class="ic v ksc" aria-hidden="true"><use href="#i-schema"></use></svg><svg class="ic v ktb" aria-hidden="true"><use href="#i-table"></use></svg><svg class="ic v kvw" aria-hidden="true"><use href="#i-view"></use></svg><svg class="ic v kfn" aria-hidden="true"><use href="#i-fn"></use></svg><svg class="ic v kky" aria-hidden="true"><use href="#i-key"></use></svg><svg class="ic v kcl" aria-hidden="true"><use href="#i-col"></use></svg><svg class="ic v ksq" aria-hidden="true"><use href="#i-seq"></use></svg><svg class="ic v kty" aria-hidden="true"><use href="#i-type"></use></svg><svg class="ic v ksv" aria-hidden="true"><use href="#i-server"></use></svg><svg class="ic v ksx" aria-hidden="true"><use href="#i-serveron"></use></svg><svg class="ic v kus" aria-hidden="true"><use href="#i-user"></use></svg><svg class="ic v kex" aria-hidden="true"><use href="#i-ext"></use></svg><strong class="el">{{menuTitle}}</strong><span class="hk">{{menuKind}}</span></div>
+<sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="6">
+<sc-if value="{{mi.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{mi.item}}" hint-placeholder-val="{{ true }}"><button class="mi {{mi.ic}} {{mi.cls}}" role="menuitem" disabled="{{mi.dis}}" onClick="{{mi.run}}"><svg class="ic v" aria-hidden="true"><use href="#i-over"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-open"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-term"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-refresh"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-edit"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-rename"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-copy"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-code"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-plug"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-unplug"></use></svg><svg class="ic v" aria-hidden="true"><use href="#i-trash"></use></svg><span style="flex: 1">{{mi.label}}</span><span class="mu" style="font-size: 11px">{{mi.hint}}</span></button></sc-if>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{dlg}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 6; display: flex; justify-content: center; align-items: flex-start; padding: 110px 16px; background: var(--dim)">
+<div class="dlg" role="dialog" aria-label="{{dlgTitle}}" onKeyDown="{{dlgKey}}" style="width: 100%; max-width: 500px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow)">
+<div style="display: flex; gap: 10px">
+<sc-if value="{{dlgDanger}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" style="flex: none; width: 20px; height: 20px; color: var(--red)"><use href="#i-warn"></use></svg></sc-if>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere">{{dlgTitle}}</h1><span style="color: var(--t2)">{{dlgText}}</span></div>
+</div>
+<sc-if value="{{dlgRename}}" hint-placeholder-val="{{ false }}">
+<label class="fl" style="flex: none">New name<input class="i mono" type="text" value="{{dlgValue}}" onChange="{{dlgOnValue}}" spellCheck="{{ false }}"></label>
+</sc-if>
+<sc-if value="{{dlgHasInfo}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 9px 12px; background: var(--sel); border-radius: 8px">{{dlgInfo}}</div>
+</sc-if>
+<sc-if value="{{dlgHasCheck}}" hint-placeholder-val="{{ false }}">
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked="{{dlgCheck}}" onChange="{{dlgToggle}}">{{dlgCheckLabel}}</label>
+</sc-if>
+<sc-if value="{{dlgHasType}}" hint-placeholder-val="{{ false }}">
+<label class="fl" style="flex: none">{{dlgTypeLabel}}<input class="i mono" type="text" value="{{dlgConfirm}}" onChange="{{dlgOnConfirm}}" spellCheck="{{ false }}"></label>
+</sc-if>
+<sc-if value="{{dlgHasSql}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 500; color: var(--t2)">Statement that will run</span>
+<div class="mono" style="padding: 9px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; line-height: 21px; overflow-x: auto">
+<sc-for list="{{dlgLines}}" as="ln" hint-placeholder-count="1">
+<div class="l" style="min-height: 21px"><span><sc-for list="{{ln.toks}}" as="tk" hint-placeholder-count="4"><span class="{{tk.c}}">{{tk.t}}</span></sc-for></span></div>
+</sc-for>
+</div>
+<sc-if value="{{dlgHasHint}}" hint-placeholder-val="{{ false }}"><span class="{{dlgHintCls}}" style="font-size: 12px">{{dlgHint}}</span></sc-if>
+</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px">
+<button class="g o" onClick="{{dlgClose}}">Cancel</button>
+<button class="g {{dlgBtnCls}}" disabled="{{dlgDisabled}}" onClick="{{dlgRun}}">{{dlgBtn}}</button>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</template>
+<script src="react.production.min.js"></script>
+<script src="react-dom.production.min.js"></script>
+<script>
+{
+/* A small renderer for the markup above. {{name}} is a value from renderVals(),
+   <sc-if value> shows its content when the value is true, <sc-for list as> repeats it.
+   Table tags are written x-table, x-tr, x-td so the browser lets loops sit between rows. */
+const h = React.createElement;
+const NAMES = { class: 'className', for: 'htmlFor', tabindex: 'tabIndex', autocomplete: 'autoComplete', autofocus: 'autoFocus',
+  spellcheck: 'spellCheck', readonly: 'readOnly', maxlength: 'maxLength', colspan: 'colSpan', rowspan: 'rowSpan', inputmode: 'inputMode',
+  defaultvalue: 'defaultValue', defaultchecked: 'defaultChecked', onclick: 'onClick', onchange: 'onChange', onblur: 'onBlur', onfocus: 'onFocus',
+  oninput: 'onInput', onkeydown: 'onKeyDown', oncontextmenu: 'onContextMenu', ondoubleclick: 'onDoubleClick', onmousedown: 'onMouseDown' };
+const look = (path) => {
+  if (path === 'true') return () => true;
+  if (path === 'false') return () => false;
+  const keys = path.split('.');
+  return (scope) => keys.reduce((o, k) => (o == null ? undefined : o[k]), scope);
+};
+const value = (text) => {
+  const whole = /^\{\{\s*([^{}]+?)\s*\}\}$/.exec(text);
+  if (whole) return look(whole[1]);
+  if (!text.includes('{{')) return () => text;
+  const parts = text.split(/\{\{\s*([^{}]+?)\s*\}\}/).map((p, i) => (i % 2 ? look(p) : () => p));
+  return (scope) => parts.map((p) => p(scope) ?? '').join('');
+};
+const styles = new Map();
+const styleOf = (css) => {
+  if (css && typeof css === 'object') return css;
+  if (!styles.has(css)) {
+    const out = {};
+    for (const rule of String(css ?? '').split(/;(?![^(]*\))/)) {
+      const at = rule.indexOf(':');
+      if (at < 0) continue;
+      const key = rule.slice(0, at).trim();
+      out[key.startsWith('--') ? key : key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = rule.slice(at + 1).trim();
+    }
+    styles.set(css, out);
+  }
+  return styles.get(css);
+};
+const compileAll = (node) => {
+  const kids = [...node.childNodes].map(compile).filter(Boolean);
+  return (scope) => kids.map((kid) => kid(scope));
+};
+const compile = (node) => {
+  if (node.nodeType === 3) {
+    const text = value(node.data);
+    return (scope) => { const v = text(scope); return v == null || typeof v === 'boolean' ? null : v; };
+  }
+  if (node.nodeType !== 1) return null;
+  const kids = compileAll(node);
+  if (node.localName === 'sc-if') {
+    const test = value(node.getAttribute('value'));
+    return (scope) => (test(scope) ? h(React.Fragment, null, ...kids(scope)) : null);
+  }
+  if (node.localName === 'sc-for') {
+    const list = value(node.getAttribute('list')), as = node.getAttribute('as') || 'item';
+    return (scope) => h(React.Fragment, null, ...(list(scope) || []).map((item, $index) =>
+      h(React.Fragment, { key: $index }, ...kids({ ...scope, [as]: item, $index }))));
+  }
+  const tag = node.localName.replace(/^x-/, '');
+  const attrs = [...node.attributes].map((a) => [NAMES[a.name] || a.name, value(a.value === '' && a.name !== 'value' && a.name !== 'alt' ? '{{true}}' : a.value)]);
+  return (scope) => {
+    const props = {};
+    for (const [name, get] of attrs) { const v = get(scope); props[name] = name === 'style' ? styleOf(v) : v; }
+    return h(tag, props, ...kids(scope));
+  };
+};
+class DCLogic extends React.Component {
+  render() {
+    this._draw ||= compileAll(document.getElementById('app-markup').content);
+    return h(React.Fragment, null, ...this._draw(this.renderVals()));
+  }
+}
+
+class Component extends DCLogic {
+componentDidUpdate() {
+try {
+const a = (this.state && this.state.active) || '';
+if (a !== this._lastA) { this._lastA = a; const t = document.querySelector('.tbw.on'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+if (this._focus) { this._focus = false; const el = document.querySelector('.ce'); if (el) { el.focus(); el.select(); } }
+if (this._ddFocus) { this._ddFocus = false; const dq = document.querySelector('.ddw.open .ddo.on') || document.querySelector('.ddw.open .ddo'); if (dq) dq.focus(); }
+if (this._menuFocus) { this._menuFocus = false; const mn = document.querySelector('.menu'); if (mn) mn.focus(); }
+if (this._dlgFocus) { this._dlgFocus = false; const di = document.querySelector('.dlg input[type=text]') || document.querySelector('.dlg button'); if (di) { di.focus(); if (di.select) di.select(); } }
+} catch (err) { this._focus = false; }
+}
+m() {
+if (this._m) return this._m;
+const people = [
+['1', 'ann@example.com', 'Ann', '2026-12-18 12:14:52.367819+00'],
+['2', 'bob@example.com', 'Bob', '2026-12-18 12:14:52.367819+00'],
+['3', 'chen@example.com', 'Chen Wei', '2026-12-18 13:02:10.118204+00'],
+['4', 'dara@example.org', 'Dara Okafor', '2026-12-18 15:40:33.902771+00'],
+['5', 'emil@example.com', 'Emil Larsen', '2026-12-19 08:05:19.004512+00'],
+['6', 'farah@example.net', 'Farah Aziz', '2026-12-19 08:47:02.650038+00'],
+['7', 'goran@example.com', 'Goran Ilic', '2026-12-19 09:31:44.271905+00'],
+['8', 'hana@example.org', 'Hana Sato', '2026-12-19 10:12:08.530116+00']
+];
+const orders = [
+['1', '1', '49.90', 'paid', '2026-12-18 12:30:11.402118+00'],
+['2', '1', '15.00', 'paid', '2026-12-18 16:02:45.118820+00'],
+['3', '2', '120.00', 'pending', '2026-12-19 08:10:02.550013+00'],
+['4', '4', '8.50', 'paid', '2026-12-19 08:50:31.004410+00'],
+['5', '4', '64.20', 'cancelled', '2026-12-19 09:12:56.731209+00'],
+['6', '4', '230.00', 'paid', '2026-12-19 10:20:17.912004+00']
+];
+const O = (full, kind, cols, rows, x) => {
+const p = full.split('.');
+return Object.assign({ full: full, schema: p[0], name: p[1], kind: kind,
+cols: (cols || []).map((c) => ({ n: c[0], t: c[1], key: c[2] === 'pk', uq: c[2] === 'uq', def: c[3] || '', num: /^(int|numeric)/.test(c[1]) })),
+rows: (rows || []).map((r, i) => ({ k: 'r' + i, v: r })) }, x || {});
+};
+const seq = (n) => O('sales.' + n, 'seq', null, null, { ddl: 'create sequence sales.' + n + '\n    as bigint\n    start with 1\n    increment by 1;' });
+const list = [
+O('sales.customers', 'table', [['id', 'int8', 'pk', 'identity'], ['email', 'text', 'uq'], ['full_name', 'text'], ['created_at', 'timestamptz', '', 'now()']], people, { comment: 'People who buy things', checks: [['email_has_at', "position('@' in email) > 1"]], ddl: "create table sales.customers (\n    id          bigint generated always as identity,\n    email       text not null,\n    full_name   text not null,\n    created_at  timestamptz not null default now(),\n    constraint customers_pkey primary key (id),\n    constraint customers_email_key unique (email),\n    constraint email_has_at check (position('@' in email) > 1)\n);\n\ncomment on table sales.customers is 'People who buy things';" }),
+O('sales.user_orders', 'table', [['id', 'int8', 'pk', 'identity'], ['customer_id', 'int8'], ['total', 'numeric'], ['status', 'order_status', '', "'pending'"], ['created_at', 'timestamptz', '', 'now()']], orders),
+O('sales.events', 'table', [['id', 'int8', 'pk', 'identity'], ['kind', 'text'], ['payload', 'jsonb'], ['at', 'timestamptz', '', 'now()']], [], { tag: 'partitioned' }),
+O('sales.paid_orders', 'view', [['id', 'int8'], ['customer_id', 'int8'], ['total', 'numeric'], ['created_at', 'timestamptz']], orders.filter((r) => r[3] === 'paid').map((r) => [r[0], r[1], r[2], r[4]]), { ddl: "create view sales.paid_orders as\nselect id, customer_id, total, created_at\n  from sales.user_orders\n where status = 'paid';" }),
+O('sales.daily_revenue', 'materialized view', [['day', 'date'], ['orders', 'int8'], ['revenue', 'numeric']], [['2026-12-18', '2', '64.90'], ['2026-12-19', '2', '238.50']], { ddl: "create materialized view sales.daily_revenue as\nselect created_at::date as day,\n       count(*) as orders,\n       sum(total) as revenue\n  from sales.user_orders\n where status = 'paid'\n group by 1;" }),
+O('sales.legacy_orders', 'foreign table', [['id', 'int8'], ['customer_email', 'text'], ['total', 'numeric']], [], { ddl: "create foreign table sales.legacy_orders (\n    id bigint,\n    customer_email text,\n    total numeric\n) server legacy_db options (table_name 'orders');" }),
+O('sales.order_total', 'function', null, null, { label: 'order_total(bigint)', ddl: "create function sales.order_total(order_id bigint)\nreturns numeric\nlanguage sql stable\nas $$\n  select total from sales.user_orders where id = order_id\n$$;" }),
+O('sales.touch_updated_at', 'function', null, null, { label: 'touch_updated_at()', ddl: "create function sales.touch_updated_at()\nreturns trigger\nlanguage plpgsql\nas $$\nbegin\n  new.updated_at := now();\n  return new;\nend\n$$;" }),
+O('sales.archive_events', 'procedure', null, null, { label: 'archive_events(date)', ddl: "create procedure sales.archive_events(before date)\nlanguage sql\nas $$\n  delete from sales.events where at < before\n$$;" }),
+seq('customers_id_seq'), seq('user_orders_id_seq'), seq('events_id_seq'),
+O('sales.order_status', 'type', null, null, { ddl: "create type sales.order_status as enum (\n    'pending',\n    'paid',\n    'cancelled'\n);" }),
+O('sales.money_amount', 'type', null, null, { ddl: 'create domain sales.money_amount as numeric(12, 2)\n    check (value >= 0);' }),
+O('sales.address', 'type', null, null, { ddl: 'create type sales.address as (\n    street text,\n    city text,\n    postal_code text\n);' }),
+O('hr.departments', 'table', [['id', 'int4', 'pk', 'identity'], ['name', 'text', 'uq']], [['1', 'Engineering'], ['2', 'Operations'], ['3', 'Sales']]),
+O('hr.employees', 'table', [['id', 'int4', 'pk', 'identity'], ['full_name', 'text'], ['department_id', 'int4'], ['hired_on', 'date']], [['1', 'Ines Castro', '1', '2024-03-01'], ['2', 'Jonas Meyer', '1', '2025-06-16'], ['3', 'Kira Novak', '3', '2026-01-12']]),
+O('public.verify_tx', 'table', [['a', 'int4']], [['1'], ['2']])
+];
+const objs = {};
+list.forEach((o) => { objs[o.full] = o; });
+const icon = (o) => (o.kind === 'table' || o.kind === 'foreign table' ? 'table' : o.kind.indexOf('view') >= 0 ? 'view' : o.kind === 'function' || o.kind === 'procedure' ? 'fn' : o.kind === 'seq' ? 'seq' : 'type');
+const leaf = (full) => {
+const o = objs[full];
+const kids = o.kind === 'table' ? o.cols.map((c) => ({ key: 'c:' + full + '.' + c.n, kind: 'col', icon: c.key ? 'key' : 'col', label: c.n, meta: c.t, obj: full })) : [];
+return { key: 't:' + full, kind: 'obj', icon: icon(o), label: o.label || o.name, meta: o.tag || '', obj: full, kids: kids };
+};
+const grp = (key, label, fulls) => ({ key: key, kind: 'group', icon: 'group', label: label, meta: String(fulls.length), kids: fulls.map(leaf) });
+const sch = (key, label, kids) => ({ key: key, kind: 'schema', icon: 'schema', label: label, ov: 'ov:schema:' + key, kids: kids });
+const db = (key, kids) => ({ key: key, kind: 'db', icon: 'db', label: key, ov: 'ov:db:' + key, kids: kids });
+const roles = [['olifant', 'superuser, login, create db', ''], ['postgres', 'superuser, login', ''], ['app_reader', 'login', 'pg_read_all_data']];
+const exts = [['plpgsql', '1.0', 'pg_catalog', 'PL/pgSQL procedural language'], ['pgcrypto', '1.3', 'public', 'Cryptographic functions'], ['pg_trgm', '1.6', 'public', 'Text similarity and trigram indexes']];
+const S = 'olifant/sales/';
+const dbNodes = [
+db('olifant', [
+sch('olifant/hr', 'hr', [grp('olifant/hr/Tables', 'Tables', ['hr.departments', 'hr.employees'])]),
+sch('olifant/public', 'public', [grp('olifant/public/Tables', 'Tables', ['public.verify_tx'])]),
+sch('olifant/sales', 'sales', [
+grp(S + 'Tables', 'Tables', ['sales.customers', 'sales.events', 'sales.user_orders']),
+grp(S + 'Views', 'Views', ['sales.paid_orders']),
+grp(S + 'Mat', 'Materialized views', ['sales.daily_revenue']),
+grp(S + 'Foreign', 'Foreign tables', ['sales.legacy_orders']),
+grp(S + 'Functions', 'Functions', ['sales.order_total', 'sales.touch_updated_at']),
+grp(S + 'Procedures', 'Procedures', ['sales.archive_events']),
+grp(S + 'Sequences', 'Sequences', ['sales.customers_id_seq', 'sales.events_id_seq', 'sales.user_orders_id_seq']),
+grp(S + 'Types', 'Types', ['sales.address', 'sales.money_amount', 'sales.order_status'])
+])
+]),
+db('postgres', [sch('postgres/public', 'public', [])]),
+db('second', [sch('second/public', 'public', [])])
+];
+const lf = (key, icon, label, meta, ov) => ({ key: key, kind: 'leaf', icon: icon, label: label, meta: meta, ov: ov, kids: [] });
+dbNodes[0].kids.unshift(sch('olifant/empty_schema', 'empty_schema', []));
+dbNodes[0].kids.push({ key: 'olifant/ext', kind: 'group', icon: 'group', label: 'Extensions', meta: String(exts.length), kids: exts.map((e) => lf('x:' + e[0], 'ext', e[0], e[1], 'ov:db:olifant')) });
+const tree = [{ key: 'srv', kind: 'server', icon: 'server', label: '', ov: 'ov:server', kids: [
+{ key: 'srv/dbs', kind: 'group', icon: 'group', label: 'Databases', meta: String(dbNodes.length), kids: dbNodes },
+{ key: 'srv/roles', kind: 'group', icon: 'group', label: 'Roles', meta: String(roles.length), kids: roles.map((r) => lf('r:' + r[0], 'user', r[0], '', 'ov:server')) }
+] }];
+const sql0 = 'select c.id,\n       c.full_name,\n       count(o.id) as orders\n  from sales.customers c\n  left join sales.user_orders o on o.customer_id = c.id\n group by 1, 2\n order by 1;';
+const hist = [
+['select * from sales.customers', '4 min ago · 2 ms · 8 rows'],
+['select * from sales.events', '4 min ago · 2 ms · 0 rows'],
+['rollback', '1 h ago · 0 ms'],
+['explain (analyze, buffers) update sales.customers set full_name = full_name where id = 1', '1 h ago · 1 ms'],
+['create table verify_tx(a int)', '1 h ago · 9 ms'],
+['select g, md5(g::text) as h, g * 1.5 as n from generate_series(1, 1000000) g', 'Yesterday · 59 ms · 500+ rows']
+].map((h) => ({ sql: h[0], meta: h[1] }));
+const byKey = {};
+const idx = (ns) => ns.forEach((n) => { byKey[n.key] = n; idx(n.kids || []); });
+idx(tree);
+this._m = { byKey: byKey, objs: objs, list: list, tree: tree, sql0: sql0, hist: hist, icon: icon, roles: roles, exts: exts, schemas: ['empty_schema', 'hr', 'public', 'sales'],
+sizes: { 'sales.customers': 48, 'sales.user_orders': 32, 'sales.daily_revenue': 16, 'hr.departments': 32, 'hr.employees': 24, 'public.verify_tx': 8 },
+dbs: [{ name: 'olifant', owner: 'olifant', enc: 'UTF8', conns: 2, size: 8090 }, { name: 'postgres', owner: 'postgres', enc: 'UTF8', conns: 1, size: 7578 }, { name: 'second', owner: 'olifant', enc: 'UTF8', conns: 0, size: 7578 }],
+sessions: [['41822', 'olifant', 'olifant', 'active', 'select c.id, c.full_name, count(o.id) …'], ['41790', 'olifant', 'olifant', 'idle', 'select * from sales.customers'], ['41655', 'postgres', 'postgres', 'idle', '']] };
+return this._m;
+}
+st() {
+const M = this.m();
+return Object.assign({ theme: 'light', dbConn: {}, ovf: {}, ren: {}, dropped: {}, menu: null, dlg: null, open: { 'srv': 1, 'srv/dbs': 1, 'olifant': 1, 'olifant/sales': 1, 'olifant/sales/Tables': 1, 't:sales.customers': 1 }, tabs: ['c1', 'o:sales.customers', 'plan'], active: 'c1', cons: { c1: { sql: M.sql0, ran: M.sql0, res: 'result' } }, nc: 1, tx: 'auto', inTx: false, txTab: '', sub: {}, data: {}, edits: { 'sales.customers': { upd: { r0: { 2: 'Ann Lee' } }, del: {}, ins: [] } }, seq: 0, sel: null, edit: null, review: false, sort: {}, filter: {}, fdraft: {}, hist: M.hist, node: 2, text: false, analyzed: false, palette: false, q: '', conn: false, pick: 0, cur: 0, mode: 'direct', certs: false, tested: false, note: 'Ready', ncolor: 'blue', connected: false, connecting: -1, lastId: 'pg18', cfilter: '', conns: [{ id: 'pg18', name: 'Local Postgres 18', host: '127.0.0.1', port: '55432', db: 'olifant', ver: 'PostgreSQL 18.7', color: 'teal', last: 'Used 4 min ago', used: true, ping: 3 }, { id: 'pg14', name: 'Local Postgres 14', host: '127.0.0.1', port: '55414', db: 'olifant', ver: 'PostgreSQL 14', color: 'violet', last: 'Used yesterday', used: true, ping: 4 }, { id: 'cs1', name: 'analytics-prod', host: '127.0.0.1', port: '5432', db: 'analytics', ver: 'PostgreSQL 16.4', color: 'red', last: 'Used 3 days ago', used: true, cloud: true, prod: true, ro: false, project: 'acme-analytics', instance: 'warehouse-pg' }, { id: 'cs2', name: 'shop-staging', host: '127.0.0.1', port: '5432', db: 'shop', ver: 'PostgreSQL 17', color: 'amber', last: 'Used 5 days ago', used: true, cloud: true, project: 'acme-shop-staging', instance: 'shop-staging' }, { id: 'cs3', name: 'events-acceptance', host: '127.0.0.1', port: '5432', db: 'events', ver: 'PostgreSQL 15', color: 'blue', last: 'Never used', used: false, cloud: true, project: 'acme-analytics', instance: 'events-pg' }, { id: 'it', name: 'integration-tests', host: 'localhost', port: '5437', db: 'itest', ver: 'PostgreSQL 17', color: 'teal', last: 'Never used', used: false }, { id: 'rp', name: 'reporting-replica', host: '10.0.4.12', port: '5432', db: 'reports', ver: 'PostgreSQL 16', color: 'indigo', last: 'Never used', used: false, ro: true }, { id: 'sc', name: 'scratch', host: 'localhost', port: '5438', db: 'scratch', ver: 'PostgreSQL 18', color: 'slate', last: 'Never used', used: false }] }, this.state);
+}
+tok(text) {
+if (!this._kw) this._kw = new RegExp('^(select|from|where|and|or|not|null|is|in|as|on|join|left|right|inner|outer|full|cross|group|order|by|limit|offset|insert|into|values|update|set|delete|create|table|view|materialized|foreign|index|constraint|primary|key|unique|check|default|references|returning|distinct|having|union|all|case|when|then|else|end|begin|commit|rollback|explain|analyze|comment|generated|always|identity|interval|desc|asc|with|like|ilike|between|exists|alter|drop|add|column|true|false|function|procedure|returns|language|type|enum|domain|sequence|start|increment|server|options|partition|range|stable|trigger)$', 'i');
+const KW = this._kw;
+return String(text).split('\n').map((line, i) => {
+const toks = [];
+const re = /(--.*$)|('(?:[^']|'')*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)|(\s+)|(.)/g;
+let m = re.exec(line);
+while (m) {
+let c = '';
+if (m[1]) c = 'c';
+else if (m[2]) c = 's';
+else if (m[3]) c = 'm';
+else if (m[4]) { if (KW.test(m[4])) c = 'k'; else if (line.charAt(re.lastIndex) === '(') c = 'f'; }
+toks.push({ t: m[0], c: c });
+m = re.exec(line);
+}
+return { n: i + 1, toks: toks };
+});
+}
+ddl(o) {
+if (o.ddl) return o.ddl;
+const w = Math.max.apply(null, o.cols.map((c) => c.n.length));
+const full = { int8: 'bigint', int4: 'integer' };
+return 'create table ' + o.full + ' (\n' + o.cols.map((c) => '    ' + c.n + new Array(w - c.n.length + 2).join(' ') + (full[c.t] || c.t) + (c.key ? (c.def === 'identity' ? ' generated always as identity primary key' : ' primary key') : '') + (c.uq ? ' not null unique' : '') + (!c.key && c.def ? ' default ' + c.def : '')).join(',\n') + '\n)' + (o.tag === 'partitioned' ? ' partition by range (at)' : '') + ';';
+}
+match(o, v, f) {
+const m = /^\s*([a-z_]+)\s*(=|!=|<>|>=|<=|>|<|ilike|like)\s*(.+?)\s*$/i.exec(f);
+if (m) {
+const ci = o.cols.findIndex((c) => c.n === m[1].toLowerCase());
+if (ci >= 0) {
+const rhs = m[3].replace(/^'(.*)'$/, '$1');
+const x = v[ci];
+if (x === null) return false;
+const op = m[2].toLowerCase();
+if (op === 'like' || op === 'ilike') return new RegExp('^' + rhs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i').test(x);
+const num = o.cols[ci].num;
+const a = num ? Number(x) : String(x);
+const b = num ? Number(rhs) : rhs;
+return op === '=' ? a === b : (op === '!=' || op === '<>') ? a !== b : op === '>' ? a > b : op === '<' ? a < b : op === '>=' ? a >= b : a <= b;
+}
+}
+const t = f.toLowerCase();
+return v.some((x) => x !== null && String(x).toLowerCase().indexOf(t) >= 0);
+}
+result(q, s) {
+const M = this.m();
+const rowsOf = (full) => (s.data[full] || M.objs[full].rows);
+if (!/^\s*(select|table|with)\b/i.test(q)) return { cols: [], rows: [], msg: 'OK\nStatement finished in 3 ms.', empty: 'Statement ran. It returns no rows.' };
+if (/count\s*\(/i.test(q) && /user_orders/i.test(q) && /customers/i.test(q)) {
+const ord = rowsOf('sales.user_orders');
+const rows = rowsOf('sales.customers').map((r) => [r.v[0], r.v[2], String(ord.filter((x) => x.v[1] === r.v[0]).length)]);
+return { cols: [{ n: 'id', t: 'int8', num: true }, { n: 'full_name', t: 'text' }, { n: 'orders', t: 'int8', num: true }], rows: rows, msg: 'SELECT ' + rows.length + '\nStatement finished in 3 ms.' };
+}
+const m = /from\s+("?[a-z_]+"?\."?[a-z_0-9]+"?)/i.exec(q);
+const full = m ? m[1].replace(/"/g, '').toLowerCase() : '';
+const o = M.objs[full];
+if (o && o.cols.length) {
+const rows = rowsOf(full).map((r) => r.v);
+return { cols: o.cols, rows: rows, msg: 'SELECT ' + rows.length + '\nStatement finished in 3 ms.' };
+}
+return { cols: [], rows: [], msg: 'This prototype does not run SQL. It simulates SELECT on the tables in the Explorer.', empty: 'No sample result for this statement. Try: select * from sales.customers' };
+}
+cell(c, val) {
+let v = val === null ? 'NULL' : val;
+let frac = '';
+if (val !== null && c.t === 'timestamptz') { const mm = /^(.{19})(\..*)$/.exec(val); if (mm) { v = mm[1]; frac = mm[2]; } }
+return { v: v, frac: frac };
+}
+connect(i, tab) {
+this.setState({ connecting: i });
+setTimeout(() => {
+const s = this.st();
+if (s.connecting !== i || !s.conns[i]) return;
+const patch = { connected: true, cur: i, lastId: s.conns[i].id, connecting: -1, conn: false, conns: s.conns.map((x, n) => (n === i ? Object.assign({}, x, { last: 'Used just now', used: true }) : x)), note: 'Connected to ' + s.conns[i].name };
+if (tab) { patch.tabs = s.tabs.indexOf(tab) < 0 ? s.tabs.concat([tab]) : s.tabs; patch.active = tab; }
+this.setState(patch);
+}, 450);
+}
+node(key, s, cc) {
+const M = this.m();
+const nd = M.byKey[key];
+if (!nd) return null;
+const nm = (k, d) => (s.ren[k] != null ? s.ren[k] : d);
+const q = (n) => (/^[a-z_][a-z0-9_$]*$/.test(n) ? n : '"' + String(n).replace(/"/g, '""') + '"');
+const label = nd.kind === 'server' ? cc.name : nm(key, nd.label);
+const N = { key: key, nd: nd, label: label, base: label, args: '', type: 'group', kindName: 'group', target: q(label), current: false, self: false, conns: 0, count: 0, rename: () => '', drop: () => '', closes: () => false };
+if (nd.kind === 'server') { N.type = 'server'; N.kindName = 'server'; }
+else if (nd.kind === 'db') {
+N.type = 'db'; N.kindName = 'database';
+N.current = nd.label === ['olifant', 'postgres', 'second'].filter((n) => !s.dropped[n])[0];
+N.conns = (M.dbs.filter((d) => d.name === nd.label)[0] || { conns: 0 }).conns;
+N.rename = (n) => 'alter database ' + N.target + ' rename to ' + q(n) + ';';
+N.drop = (x) => 'drop database ' + N.target + (x.check ? ' with (force)' : '') + ';';
+N.closes = (id) => id === 'ov:db:' + nd.label || id.indexOf('ov:schema:' + nd.label + '/') === 0 || (nd.label === 'olifant' && id.slice(0, 2) === 'o:');
+} else if (nd.kind === 'schema') {
+const dbn = key.split('/')[0];
+N.type = 'schema'; N.kindName = 'schema';
+N.count = dbn === 'olifant' ? M.list.filter((o) => o.schema === nd.label && !s.dropped['t:' + o.full]).length : 0;
+N.rename = (n) => 'alter schema ' + N.target + ' rename to ' + q(n) + ';';
+N.drop = (x) => 'drop schema ' + N.target + (x.check ? ' cascade' : '') + ';';
+N.closes = (id) => id === 'ov:schema:' + key || (dbn === 'olifant' && id.indexOf('o:' + nd.label + '.') === 0);
+} else if (nd.kind === 'obj' || nd.kind === 'col') {
+const o = M.objs[nd.obj];
+const tl = nm('t:' + o.full, o.label || o.name);
+const tb = tl.replace(/\(.*$/, '');
+const tq = q(nm('olifant/' + o.schema, o.schema)) + '.' + q(tb) + tl.slice(tb.length);
+if (nd.kind === 'col') {
+N.type = 'col'; N.kindName = 'column';
+N.rename = (n) => 'alter table ' + tq + '\n    rename column ' + N.target + ' to ' + q(n) + ';';
+N.drop = (x) => 'alter table ' + tq + '\n    drop column ' + N.target + (x.check ? ' cascade' : '') + ';';
+} else {
+N.type = 'obj'; N.kindName = o.kind === 'seq' ? 'sequence' : o.kind === 'type' ? (/create domain/.test(o.ddl) ? 'domain' : 'type') : o.kind;
+N.base = tb; N.args = tl.slice(tb.length); N.target = tq;
+N.rename = (n) => 'alter ' + N.kindName + ' ' + tq + '\n    rename to ' + q(n) + ';';
+N.drop = (x) => 'drop ' + N.kindName + ' ' + tq + (x.check ? ' cascade' : '') + ';';
+N.closes = (id) => id === 'o:' + o.full;
+}
+} else if (nd.kind === 'leaf' && nd.icon === 'user') {
+N.type = 'role'; N.kindName = 'role'; N.self = nd.label === 'olifant';
+N.rename = (n) => 'alter role ' + N.target + ' rename to ' + q(n) + ';';
+N.drop = () => 'drop role ' + N.target + ';';
+} else if (nd.kind === 'leaf' && nd.icon === 'ext') {
+N.type = 'ext'; N.kindName = 'extension';
+N.drop = (x) => 'drop extension ' + N.target + (x.check ? ' cascade' : '') + ';';
+}
+return N;
+}
+fam(t) {
+return /^(int|numeric|float|serial)/.test(t) ? 'y-n' : /^(timestamp|date|time)/.test(t) ? 'y-d' : /^(text|varchar|char)/.test(t) ? 'y-t' : 'y-o';
+}
+cfam(t) {
+const f = this.fam(t);
+return f === 'y-t' ? '' : f;
+}
+renderVals() {
+const s = this.st();
+const M = this.m();
+const set = (o) => () => this.setState(o);
+const on = (c) => (c ? 'on' : '');
+const dark = s.theme === 'dark';
+const cc = s.conns[s.cur] || s.conns[0] || { name: '', ver: '', host: '', port: '', color: 'blue' };
+const dbc = (n) => n === 'olifant' || !!s.dbConn[n];
+const nm = (k, d) => (s.ren[k] != null ? s.ren[k] : d);
+const curDb = ['olifant', 'postgres', 'second'].filter((n) => !s.dropped[n])[0] || '';
+const subOf = (c) => (c.cloud ? 'Cloud SQL · ' + c.db : c.host + ':' + c.port + ' · ' + c.db);
+const openTab = (id, extra) => this.setState(Object.assign({ tabs: s.tabs.indexOf(id) < 0 ? s.tabs.concat([id]) : s.tabs, active: id, palette: false, q: '', review: false, edit: null }, extra || {}));
+const closeTab = (id) => {
+const i = s.tabs.indexOf(id);
+const tabs = s.tabs.filter((t) => t !== id);
+this.setState({ tabs: tabs, active: s.active === id ? (tabs[Math.min(i, tabs.length - 1)] || '') : s.active, review: false, edit: null });
+};
+const newConsole = () => {
+const id = 'c' + (s.nc + 1);
+this.setState({ nc: s.nc + 1, cons: Object.assign({}, s.cons, { [id]: { sql: '', ran: '', res: 'result' } }), tabs: s.tabs.concat([id]), active: id, palette: false, q: '', review: false, edit: null });
+};
+const conWith = (sql) => { const id = 'c' + (s.nc + 1); this.setState({ nc: s.nc + 1, cons: Object.assign({}, s.cons, { [id]: { sql: sql, ran: '', res: 'result' } }), tabs: s.tabs.concat([id]), active: id, palette: false, q: '', review: false, edit: null }); };
+const openMenu = (key, cx, cy) => {
+let x = cx;
+let y = cy;
+try { const rt = document.querySelector('.app').getBoundingClientRect(); x = Math.max(4, Math.min(cx - rt.left, rt.width - 260)); y = Math.max(4, Math.min(cy - rt.top, rt.height - 330)); } catch (err) { x = cx; }
+this._menuFocus = true;
+this.setState({ menu: { key: key, x: Math.round(x), y: Math.round(y) } });
+};
+const ctxOf = (key) => (e) => { e.preventDefault(); openMenu(key, e.clientX, e.clientY); };
+const moreOf = (key) => (e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(key, r.left, r.bottom + 2); };
+const noCtx = (e) => { e.preventDefault(); };
+const empty = () => ({ upd: {}, del: {}, ins: [] });
+const edOf = (full) => s.edits[full] || empty();
+const pend = (full) => { const e = edOf(full); return Object.keys(e.upd).filter((k) => !e.del[k]).length + Object.keys(e.del).length + e.ins.length; };
+
+const tree = [];
+const walk = (nodes, depth) => nodes.forEach((nd) => {
+const kids = (nd.kids || []).filter((k) => !s.dropped[k.key]);
+const isOpen = !!s.open[nd.key];
+const branch = kids.length > 0 || nd.kind === 'db' || nd.kind === 'schema' || nd.kind === 'group' || nd.kind === 'server';
+const tabId = nd.obj ? 'o:' + nd.obj : '';
+const active = (nd.kind === 'obj' && s.active === tabId) || (!!nd.ov && nd.kind !== 'leaf' && s.active === nd.ov);
+let click;
+if (nd.kind === 'col') click = () => openTab(tabId, { sub: Object.assign({}, s.sub, { [nd.obj]: 'struct' }) });
+else if (nd.kind === 'obj') click = () => { const o2 = Object.assign({}, s.open); if (kids.length) { if (!isOpen) o2[nd.key] = 1; else if (active) delete o2[nd.key]; } openTab(tabId, { open: o2 }); };
+else if (nd.ov) click = () => { const o2 = Object.assign({}, s.open); if (branch) { if (!isOpen) o2[nd.key] = 1; else if (active) delete o2[nd.key]; } openTab(nd.ov, { open: o2 }); };
+else click = () => { const o2 = Object.assign({}, s.open); if (isOpen) delete o2[nd.key]; else o2[nd.key] = 1; this.setState({ open: o2 }); };
+const live = nd.kind === 'server' || (nd.kind === 'db' && dbc(nd.label));
+tree.push({ tip: nd.kind === 'server' || nd.kind === 'db' ? (live ? 'Connected' : 'Not connected') : '', cls: 'k-' + nd.icon + (nd.kind === 'server' || nd.kind === 'db' ? (live ? ' up ' : ' dn ') : ' ') + (branch ? (isOpen ? 'c-d' : 'c-r') : 'c-n') + (active ? ' on' : '') + (s.menu && s.menu.key === nd.key ? ' mk' : ''), pad: 8 + depth * 12, label: nd.kind === 'server' ? cc.name : nm(nd.key, nd.label), meta: nd.kind === 'server' || nd.kind === 'db' ? '' : nd.kind === 'group' ? String(kids.length) : (nd.meta || ''), ctx: ctxOf(nd.key), more: moreOf(nd.key), hasMore: nd.kind !== 'group', hasDot: nd.kind === 'server', dot: 'sw-' + cc.color, prod: nd.kind === 'server' && !!cc.prod, busy: false, mcls: nd.kind === 'col' ? this.fam(nd.meta) : '', click: click });
+if (isOpen) {
+const off = nd.kind === 'db' && !dbc(nd.label);
+if (kids.length && !off) walk(kids, depth + 1);
+else if (branch) tree.push({ tip: '', cls: 'k-note c-n', pad: 8 + (depth + 1) * 12, label: off ? 'not connected' : 'empty', meta: '', mcls: '', click: () => {}, ctx: noCtx, more: noCtx, hasMore: false, hasDot: false, dot: '', prod: false, busy: false });
+}
+});
+const fl = s.cfilter.trim().toLowerCase();
+const shownConns = s.conns.map((c, i) => ({ c: c, i: i })).filter((x) => !fl || (x.c.name + ' ' + subOf(x.c)).toLowerCase().indexOf(fl) >= 0);
+shownConns.forEach((x) => {
+const c = x.c;
+if (s.connected && x.i === s.cur) { walk(M.tree, 0); return; }
+const key = 'conn:' + c.id;
+tree.push({ tip: 'Not connected', cls: 'k-server dn c-r' + (s.menu && s.menu.key === key ? ' mk' : ''), pad: 8, label: c.name, meta: '', ctx: ctxOf(key), more: moreOf(key), hasMore: true, hasDot: true, dot: 'sw-' + c.color, prod: !!c.prod, busy: s.connecting === x.i, mcls: '', click: () => this.connect(x.i) });
+});
+
+const tabs = s.tabs.map((id) => {
+let label = '';
+let kind = 'k-table';
+let dot = false;
+if (id === 'plan') { label = 'Plan · Console 1'; kind = 'k-plan'; }
+else if (id.charAt(0) === 'c') { label = 'Console ' + id.slice(1); kind = 'k-term'; dot = s.inTx && s.txTab === id; }
+else if (id.slice(0, 3) === 'ov:') { const pp = id.split(':'); if (pp[1] === 'server') { label = cc.name; kind = 'k-server up'; } else if (pp[1] === 'db') { label = nm(pp[2], pp[2]); kind = 'k-db ' + (dbc(pp[2]) ? 'up' : 'dn'); } else { label = nm(pp[2], pp[2].split('/')[1]); kind = 'k-schema'; } }
+else { const o = M.objs[id.slice(2)]; label = nm('t:' + o.full, o.label || o.name); kind = 'k-' + M.icon(o); dot = pend(o.full) > 0; }
+return { cls: kind + ' ' + on(id === s.active), k: kind, label: label, dot: dot, pick: set({ active: id, review: false, edit: null }), close: () => closeTab(id) };
+});
+const isConsole = s.active.charAt(0) === 'c';
+const isObj = s.active.slice(0, 2) === 'o:';
+const isPlan = s.active === 'plan';
+const isOv = s.active.slice(0, 3) === 'ov:';
+
+const vals = {
+prodClass: s.connected && cc.prod ? 'is-prod' : '', isProd: !!(s.connected && cc.prod), isRo: !!(s.connected && cc.ro), submitCls: cc.prod ? 'dng' : 'p', submitLabel: cc.prod ? 'Submit to production' : 'Submit', pask: false, hasGuard: false,
+themeClass: dark ? 'dark' : '', connClass: s.connected ? 'cc-' + cc.color : 'cc-none', isLight: !dark, isDark: dark, themeLabel: dark ? 'Light' : 'Dark', toggleTheme: set({ theme: dark ? 'light' : 'dark' }),
+connName: cc.name, connDb: nm(curDb, curDb), connVer: cc.ver, connHost: cc.cloud ? 'Cloud SQL' : cc.host + ':' + cc.port,
+tree: tree, tabs: tabs, newConsole: newConsole, refresh: set({ note: 'Schema refreshed' }),
+isNone: !s.active, isConsole: isConsole, isObj: isObj, isPlan: isPlan, isOv: isOv,
+goPlan: () => openTab('plan'), goC1: () => openTab('c1'),
+note: s.note, rightInfo: '', noop: () => {},
+txCls: s.inTx ? 'am' : 'mu', txLabel: s.inTx ? 'Transaction open' : (s.tx === 'manual' ? 'Manual commit' : 'Auto-commit')
+};
+
+if (isConsole) {
+const con = s.cons[s.active] || { sql: '', ran: '', res: 'result' };
+const setCon = (patch, extra) => this.setState(Object.assign({ cons: Object.assign({}, s.cons, { [s.active]: Object.assign({}, con, patch) }) }, extra || {}));
+const lines = this.tok(con.sql);
+const isWrite = /(^|;)\s*(insert|update|delete|truncate|drop|alter|create|grant|revoke|merge|call|do|vacuum|reindex|refresh|comment|copy)\b/i.test(String(con.sql).replace(/--[^\n]*/g, ''));
+const res = con.ran ? this.result(con.ran, s) : null;
+const hasGrid = !!res && res.cols.length > 0;
+Object.assign(vals, {
+sql: con.sql, onSql: (e) => setCon({ sql: e.target.value }), edLines: lines, edH: Math.max(8, lines.length + 1) * 22 + 20,
+edInfo: lines.length + (lines.length === 1 ? ' line' : ' lines'),
+run: () => {
+if (!con.sql.trim()) { vals.runNow(); return; }
+if (cc.ro && isWrite) { this.setState({ note: 'Read-only connection: the statement was not sent.' }); return; }
+if (cc.prod && isWrite) { this.setState({ pask: { sql: con.sql.trim() } }); return; }
+vals.runNow();
+},
+runCls: cc.ro && isWrite ? 'p off' : cc.prod && isWrite ? 'dng' : 'p', runLabel: cc.prod && isWrite && !cc.ro ? 'Run on production…' : 'Run', runOff: !!(cc.ro && isWrite),
+hasGuard: !!(cc.prod || cc.ro), guardCls: cc.ro ? 'ro' : isWrite ? 'hot' : '',
+guardText: cc.ro ? (isWrite ? 'Read-only: this statement will not be sent' : 'Read-only session') : (isWrite ? 'Makes changes: asks before it runs' : 'Asks before changes'),
+pask: !!s.pask, paskSql: s.pask ? s.pask.sql : '', paskNo: set({ pask: null }), paskYes: () => vals.runNow(), paskKey: (e) => { if (e.key === 'Escape') this.setState({ pask: null }); },
+paskNote: s.tx === 'manual' ? 'This statement makes changes. It runs inside your transaction, and nothing is final until you commit.' : 'This statement makes changes. Auto-commit is on, so they take effect at once.',
+runNow: () => {
+const q = con.sql.trim();
+if (!q) { this.setState({ note: 'Nothing to run. Type a statement first.' }); return; }
+const r = this.result(q, s);
+setCon({ ran: q, res: 'result' }, { hist: [{ sql: q.replace(/\s+/g, ' '), meta: 'just now · 3 ms' + (r.cols.length ? ' · ' + r.rows.length + ' rows' : '') }].concat(s.hist), inTx: s.tx === 'manual' ? true : s.inTx, txTab: s.tx === 'manual' ? s.active : s.txTab, note: 'Statement finished in 3 ms', pask: null });
+},
+format: () => {
+let q = con.sql;
+if (q.indexOf('\n') < 0) q = q.replace(/\s+(from|where|group by|order by|having|limit|left join|right join|inner join|join)\b/gi, '\n$1');
+q = this.tok(q).map((l) => l.toks.map((t) => (t.c === 'k' ? t.t.toLowerCase() : t.t)).join('')).join('\n');
+setCon({ sql: q }, { note: 'Formatted' });
+},
+autoOn: on(s.tx === 'auto'), manualOn: on(s.tx === 'manual'), isAuto: s.tx === 'auto', isManual: s.tx === 'manual',
+setAuto: set({ tx: 'auto', inTx: false }), setManual: set({ tx: 'manual' }),
+inTx: s.inTx && s.txTab === s.active, commit: set({ inTx: false, note: 'Transaction committed' }), rollback: set({ inTx: false, note: 'Transaction rolled back' }),
+resOn: on(con.res === 'result'), msgOn: on(con.res === 'msg'), histOn: on(con.res === 'hist'),
+showRes: () => setCon({ res: 'result' }), showMsg: () => setCon({ res: 'msg' }), showHist: () => setCon({ res: 'hist' }),
+gridShown: con.res === 'result' && hasGrid, resEmptyShown: con.res === 'result' && !hasGrid,
+resEmpty: res ? res.empty : 'Results appear here',
+msgShown: con.res === 'msg', msgText: res ? res.msg : 'Nothing run yet.',
+histShown: con.res === 'hist',
+history: s.hist.map((h) => ({ sql: h.sql, meta: h.meta, pick: () => setCon({ sql: h.sql, res: 'result' }, { note: 'Statement loaded from history' }) })),
+resCols: hasGrid ? res.cols.map((c) => ({ cls: c.num ? 'ar' : '', n: c.n, t: c.t, f: this.fam(c.t) })) : [],
+resRows: hasGrid ? res.rows.map((r, i) => ({ n: i + 1, cells: r.map((x, ci) => { const d = this.cell(res.cols[ci], x); return { cls: (res.cols[ci].num ? 'ar ' : '') + (x === null ? 'nu' : this.cfam(res.cols[ci].t)), v: d.v, frac: d.frac }; }) })) : [],
+rowsLabel: con.res === 'hist' ? s.hist.length + ' statements' : (hasGrid ? res.rows.length + ' rows · 3 ms' : ''),
+copyRes: set({ note: 'Result copied as tab-separated text' }), exportRes: set({ note: 'Result exported to result.csv' }),
+rightInfo: hasGrid ? res.rows.length + ' rows' : ''
+});
+}
+
+if (isObj) {
+const full = s.active.slice(2);
+const o = M.objs[full];
+const dfull = nm('olifant/' + o.schema, o.schema) + '.' + nm('t:' + full, o.label || o.name).replace(/\(.*$/, '');
+const fix = (t) => (dfull === full ? t : t.split(full).join(dfull));
+const cOff = (c) => !!s.dropped['c:' + full + '.' + c.n];
+const cnm = (c) => nm('c:' + full + '.' + c.n, c.n);
+const hasData = o.cols.length > 0;
+const sub = hasData ? (s.sub[full] || 'data') : 'ddl';
+const setSub = (v) => set({ sub: Object.assign({}, s.sub, { [full]: v }), review: false, edit: null });
+const base = s.data[full] || o.rows;
+const e = edOf(full);
+const pk = o.cols.findIndex((c) => c.key);
+const canEdit = o.kind === 'table' && pk >= 0;
+const clone = () => ({ upd: Object.assign({}, e.upd), del: Object.assign({}, e.del), ins: e.ins.slice() });
+const setEd = (ne, extra) => this.setState(Object.assign({ edits: Object.assign({}, s.edits, { [full]: ne }) }, extra || {}));
+const so = s.sort[full];
+const f = (s.filter[full] || '').trim();
+let rows = base.map((r) => ({ k: r.k, o: r.v, v: r.v.map((x, i) => (e.upd[r.k] && (i in e.upd[r.k]) ? e.upd[r.k][i] : x)), st: e.del[r.k] ? 'del' : '' }));
+if (f) rows = rows.filter((r) => this.match(o, r.v, f));
+if (so) rows.sort((a, b) => { const x = a.v[so.c]; const y = b.v[so.c]; if (x === null) return 1; if (y === null) return -1; const d = o.cols[so.c].num ? Number(x) - Number(y) : String(x).localeCompare(String(y)); return so.asc ? d : -d; });
+const shown = rows.length;
+rows = rows.concat(e.ins.map((r) => ({ k: r.k, o: r.v, v: r.v, st: 'new' })));
+const editable = (r, c) => canEdit && r.st !== 'del' && !(c.key && c.def === 'identity');
+const commit = (r, ci, text) => {
+const ne = clone();
+const val = text === '' ? null : text;
+if (r.st === 'new') ne.ins = ne.ins.map((x) => (x.k === r.k ? { k: x.k, v: x.v.map((y, i) => (i === ci ? val : y)) } : x));
+else {
+const u = Object.assign({}, ne.upd[r.k]);
+if (val === r.o[ci]) delete u[ci]; else u[ci] = val;
+if (Object.keys(u).length) ne.upd[r.k] = u; else delete ne.upd[r.k];
+}
+setEd(ne, { edit: null });
+};
+const objRows = rows.map((r, ri) => ({ cls: r.st, n: ri + 1, cells: o.cols.map((c, ci) => {
+const val = r.v[ci];
+const d = this.cell(c, val);
+if (val === null && r.st === 'new') d.v = c.def ? 'default' : 'NULL';
+const changed = r.st !== 'new' && !!e.upd[r.k] && (ci in e.upd[r.k]);
+const selected = !!s.sel && s.sel.obj === full && s.sel.k === r.k && s.sel.c === ci;
+const editing = !!s.edit && s.edit.obj === full && s.edit.k === r.k && s.edit.c === ci;
+return { td: c.num ? 'ar' : '', cls: (selected ? 'sel ' : '') + (changed ? 'chg ' : '') + (val === null ? 'nu' : this.cfam(c.t)), v: d.v, frac: d.frac, shown: !editing, editing: editing, val: val === null ? '' : val,
+click: () => { if (selected && editable(r, c)) { this._focus = true; this.setState({ edit: { obj: full, k: r.k, c: ci } }); } else this.setState({ sel: { obj: full, k: r.k, c: ci }, edit: null }); },
+key: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); this._skip = true; commit(r, ci, ev.target.value); } else if (ev.key === 'Escape') { this._skip = true; this.setState({ edit: null }); } },
+blur: (ev) => { if (this._skip) { this._skip = false; return; } commit(r, ci, ev.target.value); } };
+}).filter((x, ci) => !cOff(o.cols[ci])) }));
+const selRow = s.sel && s.sel.obj === full ? rows.filter((r) => r.k === s.sel.k)[0] : null;
+const nUpd = Object.keys(e.upd).filter((k) => !e.del[k]).length;
+const nDel = Object.keys(e.del).length;
+const nIns = e.ins.length;
+const np = nUpd + nDel + nIns;
+const lit = (v, c) => (v === null ? 'null' : (c.num && /^-?\d+(\.\d+)?$/.test(v) ? v : "'" + String(v).replace(/'/g, "''") + "'"));
+const stmts = [];
+if (canEdit) {
+const pkc = o.cols[pk];
+base.forEach((r) => {
+if (e.del[r.k]) stmts.push('delete from ' + full + '\n where ' + pkc.n + ' = ' + lit(r.v[pk], pkc) + ';');
+else if (e.upd[r.k]) {
+const u = e.upd[r.k];
+const idx = Object.keys(u).map(Number);
+stmts.push('update ' + full + '\n   set ' + idx.map((i) => o.cols[i].n + ' = ' + lit(u[i], o.cols[i])).join(',\n       ') + '\n where ' + pkc.n + ' = ' + lit(r.v[pk], pkc) + idx.map((i) => '\n   and ' + o.cols[i].n + ' is not distinct from ' + lit(r.v[i], o.cols[i])).join('') + ';');
+}
+});
+e.ins.forEach((r) => {
+const idx = r.v.map((x, i) => (x === null ? -1 : i)).filter((i) => i >= 0);
+stmts.push(idx.length ? 'insert into ' + full + ' (' + idx.map((i) => o.cols[i].n).join(', ') + ')\nvalues (' + idx.map((i) => lit(r.v[i], o.cols[i])).join(', ') + ')\nreturning *;' : 'insert into ' + full + ' default values\nreturning *;');
+});
+}
+const idx = [];
+if (pk >= 0) idx.push({ n: o.name + '_pkey', c: o.cols[pk].n, k: 'unique btree' });
+o.cols.forEach((c) => { if (c.uq) idx.push({ n: o.name + '_' + c.n + '_key', c: c.n, k: 'unique btree' }); });
+const chk = (o.checks || []).map((x) => ({ n: x[0], r: x[1] }));
+const ddlText = this.ddl(o);
+Object.assign(vals, {
+hasData: hasData, dataOn: on(sub === 'data'), structOn: on(sub === 'struct'), ddlOn: on(sub === 'ddl'),
+dataShown: sub === 'data', structShown: sub === 'struct', ddlShown: sub === 'ddl',
+showData: setSub('data'), showStruct: setSub('struct'), showDdl: setSub('ddl'),
+fdraft: s.fdraft[full] || '', onFilter: (ev) => this.setState({ fdraft: Object.assign({}, s.fdraft, { [full]: ev.target.value }) }),
+filterKey: (ev) => { if (ev.key === 'Enter') this.setState({ filter: Object.assign({}, s.filter, { [full]: s.fdraft[full] || '' }) }); },
+hasFilter: !!f, clearFilter: set({ filter: Object.assign({}, s.filter, { [full]: '' }), fdraft: Object.assign({}, s.fdraft, { [full]: '' }) }),
+canEdit: canEdit, readOnly: !canEdit, readOnlyText: o.kind === 'table' ? 'Read-only: this table has no primary key, so rows cannot be matched safely.' : 'Read-only: a ' + o.kind + ' cannot be edited here.',
+addRow: () => { const ne = clone(); const k = 'n' + (s.seq + 1); ne.ins.push({ k: k, v: o.cols.map(() => null) }); const first = o.cols.findIndex((c) => !(c.key && c.def === 'identity')); this._focus = true; setEd(ne, { seq: s.seq + 1, sel: { obj: full, k: k, c: first }, edit: { obj: full, k: k, c: first }, note: 'New row added. Fill it in, then review and submit.' }); },
+delRow: () => {
+if (!selRow) { this.setState({ note: 'Select a cell in the row you want to delete.' }); return; }
+const ne = clone();
+if (selRow.st === 'new') ne.ins = ne.ins.filter((x) => x.k !== selRow.k);
+else if (ne.del[selRow.k]) delete ne.del[selRow.k]; else ne.del[selRow.k] = true;
+setEd(ne, { edit: null, note: selRow.st === 'del' ? 'Row restored' : 'Row marked for deletion' });
+},
+setNull: () => {
+if (!selRow || !editable(selRow, o.cols[s.sel.c])) { this.setState({ note: 'Select an editable cell first.' }); return; }
+commit(selRow, s.sel.c, '');
+},
+isPending: np > 0, pendingLabel: [nUpd ? nUpd + ' edited' : '', nIns ? nIns + ' new' : '', nDel ? nDel + ' deleted' : ''].filter((x) => x).join(' · '),
+revert: () => setEd(empty(), { review: false, edit: null, note: 'Changes reverted' }),
+review: s.review && np > 0, openReview: set({ review: true, edit: null }), closeReview: set({ review: false }),
+reviewTitle: 'Review ' + np + (np === 1 ? ' change' : ' changes') + ' to ' + dfull, reviewLines: this.tok(fix(stmts.join('\n\n'))),
+submit: () => {
+let maxId = pk >= 0 ? Math.max.apply(null, [0].concat(base.map((r) => Number(r.v[pk]) || 0))) : 0;
+const next = base.filter((r) => !e.del[r.k]).map((r) => (e.upd[r.k] ? { k: r.k, v: r.v.map((x, i) => (i in e.upd[r.k] ? e.upd[r.k][i] : x)) } : r)).concat(e.ins.map((r) => ({ k: 's' + r.k, v: r.v.map((x, i) => {
+const c = o.cols[i];
+if (x !== null) return x;
+if (c.key && c.def === 'identity') { maxId += 1; return String(maxId); }
+if (c.def === 'now()') return '2026-12-19 12:20:00.000000+00';
+if (c.def) return c.def.replace(/^'|'$/g, '');
+return null;
+}) })));
+this.setState({ data: Object.assign({}, s.data, { [full]: next }), edits: Object.assign({}, s.edits, { [full]: empty() }), review: false, sel: null, edit: null, hist: [{ sql: stmts[0].replace(/\s+/g, ' ') + (stmts.length > 1 ? '  (+' + (stmts.length - 1) + ' more)' : ''), meta: 'just now · 4 ms' }].concat(s.hist), note: np + (np === 1 ? ' change' : ' changes') + ' committed in 4 ms' });
+},
+objCols: o.cols.map((c, ci) => ({ cls: c.num ? 'ar' : '', n: cnm(c), t: c.t, f: this.fam(c.t), arrow: so && so.c === ci ? (so.asc ? ' ↑' : ' ↓') : '', sort: () => this.setState({ sort: Object.assign({}, s.sort, { [full]: so && so.c === ci ? (so.asc ? { c: ci, asc: false } : null) : { c: ci, asc: true } }) }) })).filter((x, ci) => !cOff(o.cols[ci])),
+objRows: objRows, noRows: rows.length === 0, noRowsTitle: f ? 'No rows match this filter' : 'No rows yet', noRowsText: f ? 'Clear the filter to see all ' + base.length + ' rows.' : (canEdit ? 'Use the plus button to add the first row.' : 'This ' + o.kind + ' returns no rows.'),
+editHint: canEdit && rows.length > 0,
+objFull: dfull, objKind: o.kind + (o.tag ? ', ' + o.tag : ''), objComment: o.comment || '', colsTitle: 'Columns · ' + o.cols.filter((c) => !cOff(c)).length,
+structCols: o.cols.filter((c) => !cOff(c)).map((c) => ({ n: cnm(c), t: c.t, f: this.fam(c.t), def: c.def, key: c.key ? 'PK' : (c.uq ? 'unique' : '') })),
+idxTitle: 'Indexes · ' + idx.length, hasIdx: idx.length > 0, noIdx: idx.length === 0, structIdx: idx, hasChk: chk.length > 0, structChk: chk,
+ddlLines: this.tok(fix(ddlText)), copyDdl: set({ note: 'DDL copied' }),
+ddlToConsole: () => { const id = 'c' + (s.nc + 1); this.setState({ nc: s.nc + 1, cons: Object.assign({}, s.cons, { [id]: { sql: ddlText, ran: '', res: 'result' } }), tabs: s.tabs.concat([id]), active: id }); },
+rightInfo: hasData ? (f ? shown + ' of ' + base.length + ' rows' : base.length + ' rows') : o.kind
+});
+}
+
+if (isPlan) {
+const nodes = [
+{ name: 'Sort', props: [['Loops', '1'], ['Sort key', 'c.id'], ['Method', 'quicksort'], ['Memory', '25 kB']] },
+{ name: 'Aggregate', props: [['Loops', '1'], ['Strategy', 'hashed'], ['Group key', 'c.id']] },
+{ name: 'Hash Join', props: [['Loops', '1'], ['Join type', 'right'], ['Condition', 'o.customer_id = c.id']] },
+{ name: 'Seq Scan on user_orders o', props: [['Loops', '1'], ['Relation', 'sales.user_orders'], ['Buffers', '1 hit, 0 read']] },
+{ name: 'Hash', props: [['Loops', '1'], ['Buckets', '1,024'], ['Memory', '9 kB']] },
+{ name: 'Seq Scan on customers c', props: [['Loops', '1'], ['Relation', 'sales.customers'], ['Buffers', '1 hit, 0 read']] }
+];
+const nd = nodes[s.node] || nodes[2];
+const est = s.analyzed ? ['8', '8', '10', '6', '8', '8'] : ['750', '750', '850', '850', '750', '750'];
+Object.assign(vals, {
+notAnalyzed: !s.analyzed, analyzed: s.analyzed, analyze: set({ analyzed: true, note: 'ANALYZE finished in 12 ms' }),
+estCls: s.analyzed ? '' : 'am', e0: est[0], e1: est[1], e2: est[2], e3: est[3], e4: est[4], e5: est[5],
+treeOn: on(!s.text), textOn: on(s.text), planTree: !s.text, planText: s.text, showTree: set({ text: false }), showText: set({ text: true }),
+copyPlan: set({ note: 'Plan copied' }),
+n0: on(s.node === 0), n1: on(s.node === 1), n2: on(s.node === 2), n3: on(s.node === 3), n4: on(s.node === 4), n5: on(s.node === 5),
+pick0: set({ node: 0 }), pick1: set({ node: 1 }), pick2: set({ node: 2 }), pick3: set({ node: 3 }), pick4: set({ node: 4 }), pick5: set({ node: 5 }),
+nodeName: nd.name, nodeProps: nd.props.map((p) => ({ k: p[0], v: p[1] })), rightInfo: '6 nodes'
+});
+}
+
+if (isOv) {
+const pp = s.active.split(':');
+const dbsL = M.dbs.filter((d) => !s.dropped[d.name]);
+const rolesL = M.roles.filter((r) => !s.dropped['r:' + r[0]]);
+const extsL = M.exts.filter((e) => !s.dropped['x:' + e[0]]);
+const kb = (n) => (n ? (n >= 1024 ? (n / 1024).toFixed(1) + ' MB' : n + ' kB') : '0 bytes');
+const consoleWith = (sql) => () => { const id = 'c' + (s.nc + 1); this.setState({ nc: s.nc + 1, cons: Object.assign({}, s.cons, { [id]: { sql: sql, ran: '', res: 'result' } }), tabs: s.tabs.concat([id]), active: id }); };
+const cell = (v, cls, pct) => ({ v: v, cls: cls || '', bar: pct != null, pct: pct == null ? 0 : Math.max(Math.round(pct), 3), vc: pct != null ? 'bv' : '' });
+const row = (k, name, click, cells, meta, key) => ({ k: k, name: name, meta: meta || '', click: click || (() => {}), cells: cells, ctx: key ? ctxOf(key) : noCtx });
+const sec = (title, cols, rows) => ({ title: title, count: rows.length, cols: cols.map((c) => ({ n: c[0], w: c[1], cls: c[2] || '' })), rows: rows });
+const tile = (label, value, sub, color, pct) => ({ label: label, value: value, sub: sub, color: 'var(' + color + ')', bar: pct != null, pct: pct || 0 });
+const isT = (o) => o.kind === 'table';
+const isV = (o) => o.kind.indexOf('view') >= 0;
+const isR = (o) => o.kind === 'function' || o.kind === 'procedure';
+const inSchema = (n) => M.list.filter((o) => o.schema === n && !s.dropped['t:' + o.full]);
+const sz = (o) => M.sizes[o.full] || 0;
+const nrows = (o) => (s.data[o.full] || o.rows).length;
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const big = (xs) => Math.max.apply(null, xs.concat([1]));
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+let ov;
+if (pp[1] === 'server') {
+const maxD = big(dbsL.map((d) => d.size));
+ov = { k: 'k-server', cc: 'var(--k-' + cc.color + ')', title: cc.name, kind: 'server', state: 'connected', info: plural(dbsL.length, 'database'),
+sub: cc.ver + ' · ' + (cc.cloud ? 'Cloud SQL' : cc.host + ':' + cc.port) + ' · signed in as olifant',
+actions: [{ label: 'New console', cls: 'o ob', click: newConsole }],
+tiles: [tile('Databases', String(dbsL.length), kb(sum(dbsL.map((d) => d.size))) + ' in total', '--c-db'), tile('Connections', '3 of 100', 'max_connections is 100', '--c-fn', 3), tile('Uptime', '3 d 4 h', 'Started 16 Dec, 08:12', '--c-view'), tile('Roles', String(rolesL.length), '2 superusers', '--c-type')],
+sections: [
+sec('Databases', [['Name', '28%'], ['Owner', '18%'], ['Encoding', '14%'], ['Connections', '14%', 'ar'], ['Size', '26%']], dbsL.map((d) => row('k-db ' + (dbc(d.name) ? 'up' : 'dn'), nm(d.name, d.name), () => openTab('ov:db:' + d.name), [cell(d.owner), cell(d.enc), cell(String(d.conns), 'ar'), cell(kb(d.size), '', d.size / maxD * 100)], dbc(d.name) ? 'connected' : '', d.name))),
+sec('Roles', [['Name', '28%'], ['Attributes', '40%'], ['Member of', '32%']], rolesL.map((r) => row('k-user', nm('r:' + r[0], r[0]), null, [cell(r[1]), cell(r[2], 'mu')], '', 'r:' + r[0]))),
+sec('Sessions', [['PID', '14%'], ['User', '14%'], ['Database', '14%'], ['State', '14%'], ['Last query', '44%']], M.sessions.map((x) => row('', x[0], null, [cell(x[1]), cell(x[2]), cell(x[3], x[3] === 'active' ? 'gr' : 'mu'), cell(x[4], 'mu')])))
+] };
+} else {
+const schemaCols = [['Name', '26%'], ['Owner', '20%'], ['Tables', '9%', 'ar'], ['Views', '9%', 'ar'], ['Routines', '10%', 'ar'], ['Size', '26%']];
+const objsIn = (dbn, n) => (dbn === 'olifant' ? inSchema(n) : []);
+if (pp[1] === 'db') {
+const d = dbsL.filter((x) => x.name === pp[2])[0];
+const live = dbc(d.name);
+const names = (d.name === 'olifant' ? M.schemas : ['public']).filter((n) => !s.dropped[d.name + '/' + n]);
+const maxS = big(names.map((n) => sum(objsIn(d.name, n).map(sz))));
+const tabs = d.name === 'olifant' ? M.list.filter((o) => isT(o) && !s.dropped['t:' + o.full] && !s.dropped['olifant/' + o.schema]) : [];
+const top = tabs.slice().sort((a, b) => sz(b) - sz(a)).slice(0, 5);
+const maxT = big(top.map(sz));
+const secs = [sec('Schemas', schemaCols, names.map((n) => { const os = objsIn(d.name, n); const size = sum(os.map(sz)); return row('k-schema', nm(d.name + '/' + n, n), () => openTab('ov:schema:' + d.name + '/' + n), [cell(n === 'public' ? 'pg_database_owner' : 'olifant'), cell(String(os.filter(isT).length), 'ar'), cell(String(os.filter(isV).length), 'ar'), cell(String(os.filter(isR).length), 'ar'), cell(kb(size), '', size ? size / maxS * 100 : null)], '', d.name + '/' + n); }))];
+if (top.length) secs.push(sec('Largest tables', [['Name', '40%'], ['Rows', '14%', 'ar'], ['Size', '46%']], top.map((o) => row('k-table', nm('olifant/' + o.schema, o.schema) + '.' + nm('t:' + o.full, o.name), () => openTab('o:' + o.full), [cell(String(nrows(o)), 'ar'), cell(kb(sz(o)), '', sz(o) ? sz(o) / maxT * 100 : null)], '', 't:' + o.full))));
+if (d.name === 'olifant') secs.push(sec('Extensions', [['Name', '24%'], ['Version', '12%'], ['Schema', '18%'], ['What it adds', '46%']], extsL.map((e) => row('k-ext', e[0], null, [cell(e[1]), cell(e[2]), cell(e[3], 'mu')], '', 'x:' + e[0]))));
+ov = { k: 'k-db', cc: 'var(--c-db)', title: nm(d.name, d.name), kind: 'database', state: live ? 'connected' : '', info: live ? plural(names.length, 'schema') : 'not connected',
+sub: 'Owner ' + d.owner + ' · ' + d.enc + ' · on ' + cc.name,
+actions: live ? [{ label: 'New console', cls: 'o ob', click: newConsole }] : [],
+banner: !live, bannerText: 'Postgres needs a separate connection for each database. Connect to browse ' + d.name + '.', bannerDo: set({ dbConn: Object.assign({}, s.dbConn, { [d.name]: true }), note: 'Connected to ' + d.name }),
+tiles: live ? [tile('Size', kb(d.size), 'Including system catalogs', '--c-db'), tile('Schemas', String(names.length), names.filter((n) => objsIn(d.name, n).length === 0).length + ' empty', '--c-schema'), tile('Tables', String(tabs.length), plural(sum(tabs.map(nrows)), 'row') + ' in total', '--c-table'), tile('Connections', String(d.conns), 'To this database', '--c-fn')] : [tile('Size', kb(d.size), 'Including system catalogs', '--c-db'), tile('Connections', String(d.conns), 'To this database', '--c-fn')],
+sections: live ? secs : [] };
+} else {
+const dbn = pp[2].split('/')[0];
+const n = pp[2].split('/')[1];
+const os = objsIn(dbn, n);
+const groups = [['all', 'All', () => true], ['t', 'Tables', isT], ['v', 'Views', isV], ['f', 'Foreign tables', (o) => o.kind === 'foreign table'], ['r', 'Routines', isR], ['s', 'Sequences', (o) => o.kind === 'seq'], ['y', 'Types', (o) => o.kind === 'type']].map((g) => ({ id: g[0], label: g[1], test: g[2], n: os.filter(g[2]).length })).filter((g) => g.n > 0);
+const g = groups.filter((x) => x.id === (s.ovf[s.active] || 'all'))[0] || groups[0];
+const maxO = big(os.map(sz));
+const detail = (o) => { if (o.cols.length) return plural(o.cols.length, 'column') + (o.comment ? ' · ' + o.comment : ''); if (isR(o)) { const m = /returns (\w+)/.exec(o.ddl); return m ? 'returns ' + m[1] : 'no return value'; } if (o.kind === 'seq') return 'bigint, starts at 1'; return /as enum/.test(o.ddl) ? 'enum' : /create domain/.test(o.ddl) ? 'domain' : 'composite'; };
+const tabs = os.filter(isT);
+ov = { k: 'k-schema', cc: 'var(--c-schema)', title: nm(pp[2], n), kind: 'schema', state: '', info: plural(os.length, 'object'),
+sub: 'In database ' + nm(dbn, dbn) + ' · owner ' + (n === 'public' ? 'pg_database_owner' : 'olifant'),
+actions: [{ label: 'New console here', cls: 'o ob', click: consoleWith('set search_path to ' + n + ';\n\n') }],
+tiles: os.length ? [tile('Tables', String(tabs.length), plural(sum(tabs.map(nrows)), 'row') + ' in total', '--c-table'), tile('Views', String(os.filter(isV).length), 'Including materialized', '--c-view'), tile('Routines', String(os.filter(isR).length), 'Functions and procedures', '--c-fn'), tile('Size', kb(sum(os.map(sz))), 'Tables and indexes', '--c-db')] : [],
+filters: groups.length > 2 ? groups.map((x) => ({ label: x.label + ' ' + x.n, on: on(x.id === g.id), pick: set({ ovf: Object.assign({}, s.ovf, { [s.active]: x.id }) }) })) : [],
+sections: os.length ? [sec(g.id === 'all' ? 'Objects' : g.label, [['Name', '28%'], ['Kind', '18%'], ['Rows', '8%', 'ar'], ['Size', '22%'], ['Details', '24%']], os.filter(g.test).map((o) => row('k-' + M.icon(o), nm('t:' + o.full, o.label || o.name), () => openTab('o:' + o.full), [cell(o.kind === 'seq' ? 'sequence' : o.kind + (o.tag ? ', ' + o.tag : '')), cell(o.kind === 'table' || o.kind === 'materialized view' ? String(nrows(o)) : '', 'ar'), cell(sz(o) ? kb(sz(o)) : (o.kind === 'table' ? '0 bytes' : ''), '', sz(o) ? sz(o) / maxO * 100 : null), cell(detail(o), 'mu')], '', 't:' + o.full)))] : [],
+empty: os.length === 0, emptyTitle: n + ' has no objects yet', emptyDo: consoleWith('create table ' + n + '.example (\n    id bigint generated always as identity primary key,\n    name text not null\n);') };
+}
+}
+Object.assign(vals, { ovK: ov.k, ovCc: ov.cc, ovTitle: ov.title, ovKind: ov.kind, ovState: ov.state, ovSub: ov.sub, ovActions: ov.actions, ovBanner: !!ov.banner, ovBannerText: ov.bannerText || '', ovBannerDo: ov.bannerDo || (() => {}), ovTiles: ov.tiles, ovHasTiles: ov.tiles.length > 0, ovFilters: ov.filters || [], ovHasFilters: !!ov.filters && ov.filters.length > 0, ovSections: ov.sections, ovEmpty: !!ov.empty, ovEmptyTitle: ov.emptyTitle || '', ovEmptyDo: ov.emptyDo || (() => {}), rightInfo: ov.info });
+}
+
+const I = (ic, label, run, x) => Object.assign({ item: true, sep: false, ic: 'm-' + ic, label: label, run: run, cls: '', hint: '', dis: false }, x || {});
+const SEP = { item: false, sep: true, ic: '', label: '', run: () => {}, cls: '', hint: '', dis: false };
+const openDlg = (type, key, value) => () => { this._dlgFocus = true; this.setState({ menu: null, dlg: { type: type, key: key, value: value || '', confirm: '', check: false } }); };
+const plur = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const connItems = (i) => { const c = s.conns[i]; return [
+I('edit', 'Edit connection…', set({ menu: null, conn: true, tested: null, dr: null, dd: null, pick: i, mode: c.cloud ? 'cloud' : 'direct' })),
+I('copy', 'Duplicate', set({ menu: null, conns: s.conns.slice(0, i + 1).concat([Object.assign({}, c, { id: 'n' + (s.seq + 1), name: c.name + ' copy', last: 'Never used', used: false })], s.conns.slice(i + 1)), seq: s.seq + 1, cur: s.cur > i ? s.cur + 1 : s.cur, note: 'Duplicated ' + c.name }))]; };
+const delItem = (i) => I('trash', 'Delete connection…', openDlg('delconn', 'conn:' + s.conns[i].id), { cls: 'dng' });
+const connAt = (key) => (String(key).slice(0, 5) === 'conn:' ? s.conns.findIndex((c) => c.id === key.slice(5)) : -1);
+let menuVals = { menuOpen: false };
+const menuKey = (e) => {
+if (e.key === 'Escape') { this.setState({ menu: null }); return; }
+if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+e.preventDefault();
+const its = Array.prototype.slice.call(e.currentTarget.querySelectorAll('.mi:not([disabled])'));
+const at = its.indexOf(document.activeElement);
+const nx = its[(at + (e.key === 'ArrowDown' ? 1 : its.length - 1) + (at < 0 && e.key === 'ArrowUp' ? 1 : 0)) % its.length];
+if (nx) nx.focus();
+};
+const menuBase = s.menu ? { menuOpen: true, menuX: s.menu.x, menuY: s.menu.y, closeMenu: set({ menu: null }), closeMenuCtx: (e) => { e.preventDefault(); this.setState({ menu: null }); }, menuKey: menuKey } : {};
+const mci = s.menu ? connAt(s.menu.key) : -1;
+if (mci >= 0) menuVals = Object.assign({}, menuBase, { menuTitle: s.conns[mci].name, menuKind: 'connection', menuHk: 'k-server dn cx-' + s.conns[mci].color, menuItems: [I('plug', 'Connect', () => { this.setState({ menu: null }); this.connect(mci); }), SEP].concat(connItems(mci), [SEP, delItem(mci)]) });
+const MN = s.menu ? this.node(s.menu.key, s, cc) : null;
+if (MN) {
+const N = MN;
+const copy = I('copy', 'Copy name', set({ note: 'Copied ' + N.label }));
+const ren = I('rename', 'Rename…', openDlg('rename', N.key, N.base), { hint: 'F2' });
+const drop = I('trash', 'Drop ' + N.kindName + '…', openDlg('drop', N.key), { cls: 'dng' });
+const refresh = I('refresh', 'Refresh', set({ note: 'Schema refreshed' }));
+let items;
+if (N.type === 'server') items = [I('over', 'Open overview', () => openTab('ov:server')), I('term', 'New console', () => newConsole()), refresh, SEP].concat(connItems(s.cur), [I('unplug', 'Disconnect', set({ connected: false, note: 'Ready' })), SEP, delItem(s.cur)]);
+else if (N.type === 'db') items = [I('over', 'Open overview', () => openTab(N.nd.ov)), dbc(N.nd.label) ? I('term', 'New console', () => newConsole()) : I('plug', 'Connect', set({ dbConn: Object.assign({}, s.dbConn, { [N.nd.label]: true }), note: 'Connected to ' + N.label })), SEP, copy, ren, SEP, drop];
+else if (N.type === 'schema') items = [I('over', 'Open overview', () => openTab(N.nd.ov)), I('term', 'New console here', () => conWith('set search_path to ' + N.target + ';\n\n')), SEP, copy, ren, SEP, drop];
+else if (N.type === 'obj') {
+const o = M.objs[N.nd.obj];
+items = [I('open', 'Open', () => openTab('o:' + o.full))];
+if (o.cols.length) items = items.concat([I('term', 'Query in console', () => conWith('select *\n  from ' + N.target + '\n limit 100;')), I('code', 'Show DDL', () => openTab('o:' + o.full, { sub: Object.assign({}, s.sub, { [o.full]: 'ddl' }) }))]);
+items = items.concat([SEP, I('copy', 'Copy qualified name', set({ note: 'Copied ' + N.target })), ren, SEP, drop]);
+} else if (N.type === 'col') items = [copy, ren, SEP, drop];
+else if (N.type === 'role') items = [copy, Object.assign({}, ren, N.self ? { dis: true, hint: 'signed in' } : {}), SEP, Object.assign({}, drop, N.self ? { dis: true, hint: 'signed in' } : {})];
+else if (N.type === 'ext') items = [copy, SEP, drop];
+else items = [refresh];
+menuVals = Object.assign({}, menuBase, { menuTitle: N.type === 'group' ? N.nd.label : N.label, menuKind: N.type === 'group' ? '' : N.kindName, menuHk: 'k-' + (N.type === 'group' ? ((N.nd.kids[0] || {}).icon || 'table') : N.nd.icon) + (N.type === 'server' || (N.type === 'db' && dbc(N.nd.label)) ? ' up' : N.type === 'db' ? ' dn' : ''), menuItems: items });
+}
+Object.assign(vals, menuVals);
+let dlgVals = { dlg: false };
+const DN = s.dlg && s.dlg.type !== 'delconn' ? this.node(s.dlg.key, s, cc) : null;
+if (DN) {
+const N = DN;
+const D = s.dlg;
+const logged = (sql, note, patch) => this.setState(Object.assign({ dlg: null, hist: [{ sql: sql.replace(/\s+/g, ' '), meta: 'just now · 5 ms' }].concat(s.hist), note: note }, patch));
+let V;
+if (D.type === 'rename') {
+const v = D.value.trim();
+const tooLong = v.length > 63;
+const quoted = !!v && !/^[a-z_][a-z0-9_$]*$/.test(v);
+const off = !v || v === N.base || tooLong;
+const sql = N.rename(v || 'new_name');
+V = { title: 'Rename ' + N.kindName, text: 'Current name: ' + N.label, danger: false, rename: true, check: '', type: '', sql: sql, btn: 'Rename', btnCls: 'p', off: off,
+info: N.current ? 'This window is using ' + N.label + '. Postgres cannot rename a database from inside it, so Olifant runs this through another database and reconnects.' : '',
+hint: tooLong ? 'Postgres names can be at most 63 characters.' : (quoted ? 'This name will be quoted, because it has capitals, spaces or special characters.' : ''), hintCls: tooLong ? 'rd' : 'mu',
+run: () => { if (off) return; logged(sql, 'Renamed ' + N.kindName + ' to ' + v, { ren: Object.assign({}, s.ren, { [N.key]: v + N.args }) }); } };
+} else {
+const isDb = N.type === 'db';
+const full = N.type === 'schema' && N.count > 0;
+const need = (isDb && N.conns > 0) || full;
+const type = isDb || full ? N.label : '';
+const off = (!!type && D.confirm !== type) || (need && !D.check);
+const sql = N.drop({ check: D.check });
+V = { title: 'Drop ' + N.kindName + ' ' + N.label + '?', danger: true, rename: false, type: type, sql: sql, btn: 'Drop ' + N.kindName, btnCls: 'd', off: off, hint: '', hintCls: 'mu',
+text: isDb ? 'This permanently deletes the database and everything in it. It cannot be undone.' : N.type === 'col' ? 'This permanently deletes the column and its data. It cannot be undone.' : 'This permanently deletes the ' + N.kindName + '. It cannot be undone.',
+check: isDb ? (N.conns > 0 ? 'Close its ' + plur(N.conns, 'open connection') + ' first' : '') : N.type === 'schema' ? (full ? 'Also drop the ' + plur(N.count, 'object') + ' inside it' : '') : N.type === 'role' ? '' : 'Also drop anything that depends on it',
+info: N.current ? 'This window is using ' + N.label + '. Olifant closes its tabs for this database and runs the statement through another one.' : '',
+run: () => {
+if (off) return;
+const tabs = s.tabs.filter((id) => !N.closes(id));
+const patch = { dropped: Object.assign({}, s.dropped, { [N.key]: true }), tabs: tabs, active: tabs.indexOf(s.active) >= 0 ? s.active : (tabs[Math.min(s.tabs.indexOf(s.active), tabs.length - 1)] || ''), sel: null, edit: null, review: false };
+if (N.current) { const next = ['olifant', 'postgres', 'second'].filter((n) => n !== N.nd.label && !s.dropped[n])[0]; if (next) patch.dbConn = Object.assign({}, s.dbConn, { [next]: true }); }
+logged(sql, 'Dropped ' + N.kindName + ' ' + N.label, patch);
+} };
+}
+dlgVals = { dlg: true, dlgHasSql: true, dlgTitle: V.title, dlgText: V.text, dlgDanger: V.danger, dlgRename: V.rename, dlgValue: D.value, dlgOnValue: (e) => this.setState({ dlg: Object.assign({}, D, { value: e.target.value }) }),
+dlgHasInfo: !!V.info, dlgInfo: V.info, dlgHasCheck: !!V.check, dlgCheckLabel: V.check, dlgCheck: !!D.check, dlgToggle: () => this.setState({ dlg: Object.assign({}, D, { check: !D.check }) }),
+dlgHasType: !!V.type, dlgTypeLabel: 'Type ' + V.type + ' to confirm', dlgConfirm: D.confirm, dlgOnConfirm: (e) => this.setState({ dlg: Object.assign({}, D, { confirm: e.target.value }) }),
+dlgLines: this.tok(V.sql), dlgHasHint: !!V.hint, dlgHint: V.hint, dlgHintCls: V.hintCls, dlgBtn: V.btn, dlgBtnCls: V.btnCls, dlgDisabled: V.off, dlgRun: V.run, dlgClose: set({ dlg: null }),
+dlgKey: (e) => { if (e.key === 'Escape') this.setState({ dlg: null }); else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') { e.preventDefault(); V.run(); } } };
+}
+const dci = s.dlg && s.dlg.type === 'delconn' ? connAt(s.dlg.key) : -1;
+if (dci >= 0) {
+const c = s.conns[dci];
+const live = s.connected && dci === s.cur;
+const run = () => this.setState({ dlg: null, conns: s.conns.filter((y, k) => k !== dci), connected: live ? false : s.connected, cur: s.cur > dci ? s.cur - 1 : (live ? 0 : s.cur), note: 'Deleted connection ' + c.name });
+dlgVals = { dlg: true, dlgHasSql: false, dlgTitle: 'Delete connection ' + c.name + '?', dlgText: 'This removes the saved connection from Olifant. The database itself is not touched.', dlgDanger: true, dlgRename: false, dlgHasInfo: live, dlgInfo: 'You are connected to it now. Olifant disconnects first.', dlgHasCheck: false, dlgHasType: false, dlgLines: [], dlgHasHint: false, dlgBtn: 'Delete connection', dlgBtnCls: 'd', dlgDisabled: false, dlgRun: run, dlgClose: set({ dlg: null }), dlgKey: (e) => { if (e.key === 'Escape') this.setState({ dlg: null }); } };
+}
+Object.assign(vals, dlgVals);
+const pc = s.conns[s.pick] || null;
+const isNew = !pc;
+const CLOUD = { 'acme-analytics': [['warehouse-pg', 'europe-west4', 'PostgreSQL 16'], ['events-pg', 'europe-west4', 'PostgreSQL 15']], 'acme-shop-staging': [['shop-staging', 'europe-west1', 'PostgreSQL 17']] };
+const dkey = isNew ? 'new' : pc.id;
+const dv = s.dr && s.dr.key === dkey ? s.dr.vals : {};
+const F = Object.assign(isNew ? { name: '', host: 'localhost', port: '5432', db: 'postgres', user: '', ssl: 'verify-full', color: 'blue', ro: false, prod: false, project: '', instance: '', login: 'iam', url: '' } : Object.assign({ user: 'olifant', ssl: 'disable', project: '', instance: '', login: 'iam', url: '', ro: false, prod: false }, pc), dv);
+const cloudForm = isNew ? s.mode === 'cloud' : !!pc.cloud;
+const G = (k, d) => (F[k] === undefined ? d : F[k]);
+const cManual = !!G('manual', false);
+const cListed = (CLOUD[F.project] || []).filter((x) => x[0] === F.instance)[0];
+const cRegion = cManual ? String(G('region', '')) : (cListed ? cListed[1] : String(G('region', '')));
+const cCred = G('cred', 'adc'); const cNet = G('net', 'public');
+const cIamUser = G('iamUser', cCred === 'key' ? 'olifant-reader@acme-analytics.iam' : 'dev@example.com');
+const dirty = Object.keys(dv).length > 0;
+const putF = (patch) => this.setState({ dr: { key: dkey, vals: Object.assign({}, dv, patch) }, tested: null, dd: null });
+const mkDd = (id, value, opts, pick, x) => {
+const open = s.dd === id;
+const cur = opts.filter((o) => o[0] === value)[0];
+const off = !!(x && x.off);
+return { cls: (open ? 'open' : '') + (cur ? '' : ' ph'), isOpen: open, off: off, label: cur ? cur[1] : ((x && x.ph) || 'Choose'),
+toggle: () => { if (off) return; this._ddFocus = !open; this.setState({ dd: open ? null : id }); },
+key: (e) => {
+if (e.key === 'Escape') { if (open) { e.stopPropagation(); this.setState({ dd: null }); } return; }
+if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+e.preventDefault();
+if (!open) { if (!off) { this._ddFocus = true; this.setState({ dd: id }); } return; }
+const its = Array.prototype.slice.call(e.currentTarget.querySelectorAll('.ddo'));
+const at = its.indexOf(document.activeElement);
+const nx = its[(at + (e.key === 'ArrowDown' ? 1 : its.length - 1)) % its.length];
+if (nx) nx.focus();
+},
+opts: opts.map((o) => ({ label: o[1], sub: o[2] || '', on: on(o[0] === value), sel: o[0] === value, pick: () => pick(o[0]) })) };
+};
+const setF = (k) => (ev) => putF({ [k]: ev.target.value });
+const applyForm = () => {
+const clean = { name: String(F.name).trim(), host: String(F.host).trim() || 'localhost', port: String(F.port).trim() || '5432', db: String(F.db).trim() || 'postgres', user: F.user, ssl: F.ssl, color: F.color, ro: !!F.ro, prod: !!F.prod, project: F.project, instance: F.instance, login: F.login, region: cRegion, manual: cManual, net: cNet, cred: cCred, keyfile: G('keyfile', ''), iamUser: cIamUser };
+if (s.tested === 'ok') clean.ping = 18;
+if (isNew) {
+const nc = Object.assign({ id: 'n' + (s.seq + 1), ver: 'PostgreSQL 17', last: 'Never used', used: false, cloud: cloudForm }, clean);
+if (!nc.name) nc.name = cloudForm ? (F.instance || 'Cloud SQL instance') : 'New connection';
+return { conns: s.conns.concat([nc]), idx: s.conns.length };
+}
+if (!clean.name) clean.name = pc.name;
+return { conns: s.conns.map((c, i) => (i === s.pick ? Object.assign({}, c, clean) : c)), idx: s.pick };
+};
+const localOk = /^(127\.0\.0\.1|localhost)$/.test(String(F.host).trim()) && ['55432', '55414'].indexOf(String(F.port).trim()) >= 0;
+const canTest = cloudForm ? !!(String(F.project).trim() && String(F.instance).trim() && (!cManual || cRegion.trim()) && (cCred !== 'key' || String(G('keyfile', '')).trim())) : true;
+const runTest = () => { if (!canTest || s.tested === 'run') return; const ok = cloudForm || localOk; this.setState({ tested: 'run' }); setTimeout(() => { if (this.st().tested === 'run') this.setState({ tested: ok ? 'ok' : 'fail' }); }, 800); };
+const tLabels = cloudForm ? ['Google sign-in', 'Find instance', 'Encrypt', 'Sign in'] : ['Reach server', 'Encrypt', 'Sign in', 'Read version'];
+const tSteps = tLabels.map((l, i) => ({ label: l, cls: s.tested === 'ok' ? 'ts-ok' : i > 0 ? 'ts-wait' : s.tested === 'run' ? 'ts-run' : 'ts-fail' }));
+const tVer = cloudForm ? ((CLOUD[F.project] || []).filter((x) => x[0] === F.instance)[0] || ['', '', 'PostgreSQL'])[2] : (isNew ? 'PostgreSQL 17' : pc.ver);
+const urlOk = /^postgres(?:ql)?:\/\/[^\s]+/.test(String(F.url).trim());
+const ri = s.conns.findIndex((c) => c.id === 'pg18');
+const used = s.conns.map((c, i) => ({ c: c, i: i })).filter((x) => x.c.used);
+const L = used.filter((x) => x.c.id === s.lastId)[0] || used[0] || null;
+const nOther = s.conns.length - (L ? 1 : 0);
+const recents = ri < 0 ? [] : [['c1', 'k-term', 'Console 1'], ['o:sales.customers', 'k-table', 'sales.customers'], ['plan', 'k-plan', 'Plan · Console 1']].map((r) => ({ k: r[1], label: r[2], sub: s.conns[ri].name, open: () => this.connect(ri, r[0]) }));
+const ql = s.q.trim().toLowerCase();
+const palObjs = M.list.filter((o) => !s.dropped.olifant && !s.dropped['olifant/' + o.schema] && !s.dropped['t:' + o.full] && (!ql || o.full.indexOf(ql) >= 0)).slice(0, ql ? 8 : 4).map((o) => ({ label: nm('t:' + o.full, o.label || o.name), sub: nm('olifant/' + o.schema, o.schema) + ' · ' + o.kind, k: 'k-' + M.icon(o), pick: () => openTab('o:' + o.full) }));
+const palCmds = [
+['New console', '⌘T', newConsole],
+['Explain current statement', '⌘E', () => openTab('plan')],
+['Switch theme', '⌘⇧L', set({ palette: false, q: '', theme: dark ? 'light' : 'dark' })],
+['Connections', '⌘O', set({ palette: false, q: '', conn: true, tested: false, pick: s.cur, fname: null, fport: null, mode: cc.cloud ? 'cloud' : 'direct' })],
+['Disconnect', '⌘⇧D', set({ palette: false, q: '', connected: false, note: 'Ready' })]
+].filter((c) => !ql || c[0].toLowerCase().indexOf(ql) >= 0).map((c) => ({ label: c[0], key: c[1], run: c[2] }));
+Object.assign(vals, {
+palette: s.palette, openPalette: set({ palette: true, q: '' }), closePalette: set({ palette: false, q: '' }),
+q: s.q, onQ: (ev) => this.setState({ q: ev.target.value }),
+palObjs: palObjs, palCmds: palCmds, hasPalObjs: palObjs.length > 0, hasPalCmds: palCmds.length > 0, palNone: !palObjs.length && !palCmds.length,
+conn: s.conn, openConn: set({ conn: true, tested: null, dr: null, dd: null, pick: s.cur, mode: cc.cloud ? 'cloud' : 'direct' }), closeConn: set({ conn: false, dr: null, tested: null, dd: null }),
+saveConn: () => { const r = applyForm(); this.setState({ conns: r.conns.map((c, i) => (i === r.idx ? Object.assign({}, c, { last: 'Used just now', used: true }) : c)), seq: s.seq + 1, conn: false, connected: true, lastId: r.conns[r.idx].id, cur: r.idx, pick: r.idx, dr: null, tested: null, note: 'Connected to ' + r.conns[r.idx].name }); },
+saveOnly: () => { const r = applyForm(); this.setState({ conns: r.conns, seq: s.seq + 1, conn: false, pick: r.idx, dr: null, tested: null, note: 'Connection saved' }); },
+canDisc: s.connected && !isNew && s.pick === s.cur, disconnect: set({ connected: false, conn: false, note: 'Ready' }),
+connList: s.conns.map((c, i) => ({ cls: on(s.pick === i), cx: 'cx-' + (s.pick === i ? F.color : c.color), st: c.ping != null || (s.connected && s.cur === i) || (s.pick === i && s.tested === 'ok') ? 'st-ok' : 'st-none', name: c.name, sub: subOf(c), con: s.connected && s.cur === i, pick: set({ pick: i, tested: null, mode: c.cloud ? 'cloud' : 'direct' }) })),
+connCount: String(s.conns.length), isNewConn: isNew, connKicker: isNew ? 'New connection' : 'Name', typeChip: cloudForm ? 'Cloud SQL' : 'Direct', formCx: 'cx-' + F.color, dirty: dirty && !isNew,
+embSt: s.tested === 'ok' || (!isNew && s.tested !== 'fail' && (pc.ping != null || (s.connected && s.pick === s.cur))) ? 'st-ok' : 'st-none',
+c2: on(isNew),
+swatches: [['red', 'Red'], ['orange', 'Orange'], ['amber', 'Amber'], ['lime', 'Lime'], ['teal', 'Teal'], ['cyan', 'Cyan'], ['blue', 'Blue'], ['indigo', 'Indigo'], ['violet', 'Violet'], ['pink', 'Pink'], ['brown', 'Brown'], ['slate', 'Slate']].map((c) => ({ cls: 'sw-' + c[0], name: c[1], on: on(F.color === c[0]), sel: F.color === c[0], pick: () => putF({ color: c[0] }) })),
+pickNew: set({ pick: -1, tested: false, fname: null, fport: null, mode: 'direct' }),
+fName: F.name, onName: setF('name'), fHost: F.host, onHost: setF('host'), fPort: F.port, onPort: setF('port'), fDb: F.db, onDb: setF('db'), fUser: F.user, onUser: setF('user'), fSsl: F.ssl, onSsl: setF('ssl'),
+fUrl: F.url, hasUrlHint: !!String(F.url).trim(), urlHint: urlOk ? 'Filled in the fields below. A password in the URL goes to the keychain, not the saved connection.' : 'That does not look like a postgres:// URL yet.', urlHintCls: urlOk ? 'gr' : 'mu',
+onUrl: (ev) => { const v = ev.target.value; const m = /^postgres(?:ql)?:\/\/(?:([^:@\/]+)(?::[^@\/]*)?@)?([^:\/?]+)(?::(\d+))?(?:\/([^?]+))?(?:\?.*?sslmode=([a-z-]+))?/.exec(v.trim()); putF(m ? Object.assign({ url: v.replace(/:\/\/([^:@\/]+):[^@\/]*@/, '://$1@'), host: m[2] }, m[1] ? { user: m[1] } : {}, m[3] ? { port: m[3] } : {}, m[4] ? { db: m[4] } : {}, m[5] ? { ssl: m[5] } : {}) : { url: v }); },
+sslHelp: { 'verify-full': 'Encrypted, and the server certificate and host name are checked. Use this for anything remote.', require: 'Encrypted, but the server is not verified.', prefer: 'Encrypted when the server offers it, otherwise not.', disable: 'Not encrypted. Only for a server on this computer.' }[F.ssl] || '',
+pwType: s.pwShow ? 'text' : 'password', pwShown: !!s.pwShow, pwLabel: s.pwShow ? 'Hide password' : 'Show password', togglePw: set({ pwShow: !s.pwShow }), pwPh: isNew ? '' : 'Saved in keychain',
+ddOpen: !!s.dd, closeDd: set({ dd: null }),
+ddSsl: mkDd('ssl', F.ssl, [['verify-full', 'verify-full', 'Encrypted, and the server is verified'], ['require', 'require', 'Encrypted, server not verified'], ['prefer', 'prefer', 'Encrypted if the server offers it'], ['disable', 'disable', 'Not encrypted']], (v) => putF({ ssl: v })),
+ddProj: mkDd('proj', F.project, Object.keys(CLOUD).map((k) => [k, k, CLOUD[k].length + (CLOUD[k].length === 1 ? ' instance' : ' instances')]), (v) => putF({ project: v, instance: '' }), { ph: 'Choose a project' }),
+ddInst: mkDd('inst', F.instance, (CLOUD[F.project] || []).map((x) => [x[0], x[0], x[1] + ' · ' + x[2]]), (v) => putF({ instance: v }), { ph: F.project ? 'Choose an instance' : 'Choose a project first', off: !F.project }),
+instOpts: (CLOUD[F.project] || []).map((x) => ({ v: x[0], label: x[0] + ' · ' + x[1] + ' · ' + x[2] })),
+isAdc: cCred !== 'key', isKey: cCred === 'key', adcOn: on(cCred !== 'key'), keyOn: on(cCred === 'key'), setAdc: () => putF({ cred: 'adc', iamUser: 'dev@example.com' }), setKey: () => putF({ cred: 'key', iamUser: 'olifant-reader@acme-analytics.iam' }),
+fKey: G('keyfile', ''), onKey: setF('keyfile'), browseKey: () => putF({ keyfile: '~/keys/olifant-reader.json' }),
+isManual: cManual, isListed: !cManual, manualLabel: cManual ? 'Pick from a list' : 'Type it in instead',
+togManual: () => putF(cManual ? Object.assign({ manual: false }, CLOUD[F.project] && cListed ? {} : { project: CLOUD[F.project] ? F.project : '', instance: '' }) : { manual: true, region: cRegion }),
+hasInstMeta: !cManual && !!cListed, instRegion: cListed ? cListed[1] : '', instVer: cListed ? cListed[2] : '',
+fProject: F.project, onProject: setF('project'), fInstance: F.instance, onInstance: setF('instance'), fRegion: cRegion, onRegion: setF('region'),
+fIamUser: cIamUser, onIamUser: setF('iamUser'), iamHelp: cCred === 'key' ? 'The service account name without .gserviceaccount.com. No password is stored.' : 'Your Google account email. No password is stored.',
+ddNet: mkDd('net', cNet, [['public', 'Public IP', 'Over the internet, to the instance\'s public address'], ['private', 'Private IP', 'Inside your VPC network'], ['psc', 'Private Service Connect', 'Through an endpoint in your own network']], (v) => putF({ net: v })),
+netHelp: ({ public: 'Works from anywhere. The instance needs a public address.', private: 'This computer must be able to reach the VPC, for example over a VPN.', psc: 'Use when the instance is published through Private Service Connect.' })[cNet] || '',
+isIam: F.login !== 'user', isDbUser: F.login === 'user', iamOn: on(F.login !== 'user'), dbuOn: on(F.login === 'user'), setIam: () => putF({ login: 'iam' }), setDbu: () => putF({ login: 'user' }),
+connTitle: isNew ? 'New connection' : pc.name,
+connected: s.connected, startShown: !s.connected, wsDisplay: s.connected ? 'flex' : 'none', startDisplay: s.connected ? 'none' : 'flex',
+hasLast: !!L, lastName: L ? L.c.name : '', lastSub: L ? subOf(L.c) : '', lastCx: L ? 'cx-' + L.c.color : '', lastSt: L && L.c.ping != null ? 'st-ok' : 'st-none', lastProd: !!(L && L.c.prod), lastWhen: L ? L.c.last.replace(/^Used /, 'Last used ') : '',
+lastBusy: !!L && s.connecting === L.i, lastIdle: !(L && s.connecting === L.i), lastBtn: L && s.connecting === L.i ? 'Connecting…' : 'Reconnect', lastGo: () => { if (L) this.connect(L.i); },
+firstRun: !s.conns.length, hasMoreConns: nOther > 0, moreConns: L ? (nOther === 1 ? 'Your other connection is' : 'Your other ' + nOther + ' connections are') + ' in the Explorer. Click one to connect.' : 'Pick a connection in the Explorer to connect.',
+startCount: s.conns.length + (s.conns.length === 1 ? ' saved connection' : ' saved connections'),
+cfilter: s.cfilter, onCfilter: (ev) => this.setState({ cfilter: ev.target.value }),
+startNew: set({ conn: true, pick: -1, mode: 'direct', tested: null, dr: null, dd: null }),
+fRo: !!F.ro, fProd: !!F.prod, togRo: () => putF({ ro: !F.ro }), togProd: () => putF({ prod: !F.prod }),
+
+
+noConns: shownConns.length === 0, noConnsText: s.conns.length ? 'No connections match that filter.' : 'No saved connections yet.',
+recents: recents, noRecents: recents.length === 0, hasRecents: recents.length > 0,
+heroSub: recents.length ? 'Pick up where you left off. Your consoles, tables and plans are waiting.' : 'A native client for querying, editing and understanding your databases.',
+directOn: on(!cloudForm), cloudOn: on(cloudForm), isDirect: !cloudForm, isCloud: cloudForm,
+setDirect: set({ mode: 'direct', tested: null }), setCloud: set({ mode: 'cloud', tested: null }),
+certs: s.certs, certsShut: !s.certs, toggleCerts: set({ certs: !s.certs }),
+test: runTest, testOff: !canTest || s.tested === 'run', tShown: s.tested === 'run' || s.tested === 'ok' || s.tested === 'fail', tSteps: tSteps, tCls: s.tested === 'ok' ? 'tb-ok' : s.tested === 'fail' ? 'tb-fail' : '',
+tMsg: s.tested === 'ok' ? 'Connected in 18 ms. ' + tVer + (cloudForm || F.ssl !== 'disable' ? ', encrypted with TLS 1.3.' : ', not encrypted.') : s.tested === 'fail' ? 'Nothing answered at ' + String(F.host).trim() + ':' + String(F.port).trim() + '. Check the host and port, and that the server is running.' : 'Testing…'
+});
+return vals;
+}
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(h(Component));
+}
+</script>
+</body>
+</html>

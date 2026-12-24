@@ -50,6 +50,8 @@ pub(crate) enum Overlay {
     Rename(dialogs::RenameState),
     Drop(dialogs::DropState),
     DropMany(multi_db::DropManyState),
+    /// Confirm removing a saved connection: its id and name, and whether it is open now.
+    DeleteConn { id: String, name: String, live: bool },
     Palette(palette::PaletteState),
     Connections(Box<conn_dialog::ConnDialog>),
 }

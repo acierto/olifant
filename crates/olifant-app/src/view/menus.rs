@@ -24,6 +24,10 @@ pub(crate) enum Act {
     Rename(String),
     Drop(String),
     DropMany,
+    ConnectProfile(String),
+    EditProfile(String),
+    DuplicateProfile(String),
+    DeleteProfile(String),
     CopyMany,
     Query(String),
     ShowDdl(String),
@@ -152,6 +156,21 @@ impl AppView {
     }
 
     pub(crate) fn build_menu(&self, key: &str, pos: Point<Pixels>) -> Option<MenuState> {
+        // A saved connection that is not open.
+        if let Some(id) = key.strip_prefix("conn:") {
+            let prof = self.store.list().iter().find(|p| p.id == id)?;
+            let mut del = item("Delete connection…", Act::DeleteProfile(id.into()));
+            del.danger = true;
+            del.group_start = true;
+            let mut dup = item("Duplicate", Act::DuplicateProfile(id.into()));
+            dup.group_start = false;
+            let items = vec![item("Connect", Act::ConnectProfile(id.into())), {
+                let mut e = item("Edit connection…", Act::EditProfile(id.into()));
+                e.group_start = true;
+                e
+            }, dup, del];
+            return Some(MenuState { pos, key: key.into(), name: prof.name.clone(), kind: "connection".into(), items, hl: Some(0) });
+        }
         let Screen::Connected(c) = &self.screen else { return None };
         let n = c.tree.find(key)?;
         let signed_in = c.profile.user.clone();
@@ -184,7 +203,9 @@ impl AppView {
                 let mut rc = item("Rename connection", Act::RenameConnection);
                 rc.shortcut = Some("F2");
                 items.push(rc);
+                items.push(item("Duplicate", Act::DuplicateProfile(c.profile.id.clone())));
                 items.push(item("Disconnect", Act::Disconnect));
+                danger("Delete connection…".into(), Act::DeleteProfile(c.profile.id.clone()), &mut items, None);
             }
             NodeKind::Database => {
                 let db = n.db.clone().unwrap_or_default();
@@ -331,6 +352,21 @@ impl AppView {
             }
             Act::EditConnection => self.edit_open_connection(window, cx),
             Act::RenameConnection => self.begin_rename(window, cx),
+            Act::ConnectProfile(id) => {
+                if let Some(p) = self.store.list().iter().find(|p| p.id == id).cloned() {
+                    self.connect_profile(p, None, cx);
+                }
+            }
+            Act::EditProfile(id) => self.open_connections_dialog(Some(id), window, cx),
+            Act::DuplicateProfile(id) => match self.store.duplicate(&id) {
+                Ok(p) => self.set_status(format!("Duplicated as {}", p.name)),
+                Err(e) => self.banner = Some(e.to_string()),
+            },
+            Act::DeleteProfile(id) => {
+                let Some(name) = self.store.list().iter().find(|p| p.id == id).map(|p| p.name.clone()) else { return };
+                let live = self.is_connected(&id);
+                self.overlay = Some(Overlay::DeleteConn { id, name, live });
+            }
             Act::Disconnect => self.disconnect(cx),
             Act::ConnectDb(db) => {
                 let reqs = match self.connected_mut() {

@@ -114,3 +114,11 @@ Source of truth: `docs/design/ui-implementation-spec.md` (section names below ma
 - [x] 15.7 Read-only: Run dimmed for a changing statement; pressing it reports "Read-only connection: the statement was not sent." in the status bar
 - [x] 15.8 Table review panel: red "Submit to production", no second question
 - [ ] 15.9 Check the frame, tags and dialog in the dark theme on a real window (not yet looked at)
+
+## 16. App prototype (docs/design/app-prototype/index.html)
+
+- [x] 16.1 Compare the clickable prototype with the app screen by screen; it matches except for the items below.
+- [x] 16.2 Explorer connection rows: right-click and "…" menu with Connect, Edit connection…, Duplicate, Delete connection…; the open connection's menu gets Duplicate and Delete connection… too.
+- [x] 16.3 "Delete connection" confirmation dialog (red button, note when the connection is open); it removes only the saved connection.
+- [x] 16.4 Guard chip reads "Read-only session" on a read-only connection.
+- [ ] 16.5 Check the new menus and dialog on a real window, light and dark.

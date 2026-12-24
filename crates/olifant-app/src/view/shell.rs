@@ -306,9 +306,13 @@ impl AppView {
         let p = self.pal;
         let color = p.conn[(profile.color as usize).min(11)];
         let (p_click, p_chev) = (profile.clone(), profile.clone());
+        let k_menu = format!("conn:{}", profile.id);
+        let k_dots = k_menu.clone();
+        let group: SharedString = format!("conn-row{ix}").into();
         let title = format!("Could not connect to {}", profile.name);
         div()
             .id(("conn", ix))
+            .group(group.clone())
             .h(px(26.))
             .mx(px(8.))
             .pl(px(4.))
@@ -352,7 +356,33 @@ impl AppView {
                         .tooltip(move |_, cx| ui::ErrorTip::view(p, &title, &m, cx)),
                 )
             })
+            .child(
+                div()
+                    .id(("conn-dots", ix))
+                    .flex_none()
+                    .size(px(22.))
+                    .rounded(px(5.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    // Hidden, not removed: see the rows of the tree.
+                    .invisible()
+                    .group_hover(group, |d| d.visible())
+                    .hover(|d| d.bg(p.line))
+                    .child(crate::assets::icon("more", 14.).text_color(p.t2))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        let pos = ev.position();
+                        this.open_menu(&k_dots, point(pos.x - px(200.), pos.y + px(12.)), cx);
+                    })),
+            )
             .on_click(cx.listener(move |this, _, _, cx| this.connect_profile(p_click.clone(), None, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    this.open_menu(&k_menu, ev.position, cx);
+                }),
+            )
             .into_any_element()
     }
 
@@ -738,6 +768,7 @@ impl AppView {
             Some(Overlay::Rename(_)) => Some(self.render_rename_dialog(cx)),
             Some(Overlay::Drop(_)) => Some(self.render_drop_dialog(cx)),
             Some(Overlay::DropMany(_)) => Some(self.render_drop_many_dialog(cx)),
+            Some(Overlay::DeleteConn { .. }) => Some(self.render_delete_conn_dialog(cx)),
             Some(Overlay::Palette(_)) => Some(self.render_palette(cx)),
             Some(Overlay::Connections(_)) => Some(self.render_connections_dialog(window, cx)),
             None => self.render_run_confirm(cx),
