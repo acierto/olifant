@@ -4,8 +4,8 @@
 
 - [x] 1.1 Create the Cargo workspace with `olifant-connect`, `olifant-engine`, `olifant-catalog` and `olifant-app`, pinned dependency versions, and verify `cargo build --workspace` succeeds
 - [x] 1.2 Make `olifant-app` open an empty GPUI window and verify it launches on macOS
-- [ ] 1.3 Add CI building the workspace and running `cargo test` on macOS, Linux and Windows, and verify all three jobs pass on the first push
-- [ ] 1.4 Add a Postgres Docker fixture (several schemas, partitioned table, views, functions, a role without privileges) and verify a smoke test connects to it on Linux CI
+- [x] 1.3 Add CI building the workspace and running `cargo test` on macOS, Linux and Windows, and verify all three jobs pass on the first push (CI green on macOS, Ubuntu, Windows, run for 0.3.11)
+- [x] 1.4 Add a Postgres Docker fixture (several schemas, partitioned table, views, functions, a role without privileges) and verify a smoke test connects to it on Linux CI (`integration` job green on Linux CI)
 - [x] 1.5 Write a README with build, test and fixture commands, and verify the commands run as written
 
 ## 2. Connection profiles and secrets
